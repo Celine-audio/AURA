@@ -43,6 +43,10 @@ inline juce::Colour phFaint() { return colour (Role::phFaint); }
 /** A note to be read last: the line beside each half's title. */
 inline juce::Colour phIndex() { return colour (Role::phIndex); }
 
+/** The bar a value field fills up to its value -- from the left, or from zero where the
+    range runs either side of it. */
+inline juce::Colour phFill() { return colour (Role::phFill); }
+
 //======================================================================
 // What each colour *means* on the graph. Named by job rather than by colour, so the
 // meaning survives a change of palette -- which is now something anybody can make from

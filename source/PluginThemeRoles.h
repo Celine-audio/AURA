@@ -24,6 +24,9 @@
     The band furniture is here for the same reason: only this plugin draws a *band* on its
     graph, a stretch of the spectrum with two edges you take hold of and move.
 
+    The value fill is AURA's one addition to the greys: the bar a value field fills up to its
+    value, as Ableton's do, so a field says how far along it is before it is read.
+
     Capture is the last. Only this plugin listens and keeps what it hears.
 
     See CelineUI/ThemeRoles.h for the shape of an entry and for the warning about renaming.
@@ -41,6 +44,7 @@
     X (phLabel,   "Label",             "Page",   0xff737373)                            \
     X (phFaint,   "Label, faint",      "Page",   0xff525252)                            \
     X (phIndex,   "Section note",      "Page",   0xff4a4a4a)                            \
+    X (phFill,    "Value fill",        "Page",   0xff3a5366)                            \
                                                                                         \
     X (current,    "Current signal",    "Curves", 0xff4fc9e8)                           \
     X (reference,  "Reference",         "Curves", 0xfff2545b)                           \

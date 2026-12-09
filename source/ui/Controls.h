@@ -129,8 +129,25 @@ namespace Ui
     };
 
     //==========================================================================
+    /** While it exists, calls `onAway` after any click outside `owner` -- the end of a typed
+        value. Clicking a control here takes no keyboard focus, so a text editor's own
+        focus-lost never comes, and a value being typed would stay open under the next click. */
+    struct ClickAway : juce::MouseListener
+    {
+        ClickAway (juce::Component& owner, std::function<void()> onAway);
+        ~ClickAway() override;
+
+        void mouseDown (const juce::MouseEvent&) override;
+
+    private:
+        juce::Component::SafePointer<juce::Component> owner;
+        std::function<void()> onAway;
+    };
+
+    //==========================================================================
     /** A parameter's value in a field, dragged like PHONICS's number boxes: up to raise it, down to
-        lower it, shift for a tenth of the step, a double-click back to its default. AURA's own,
+        lower it, shift for a tenth of the step; a right-click to type a value, a double-click or
+        alt-click back to its default. AURA's own,
         because its settings are skewed and stepped -- Smoothing is not linear in octaves, the
         Window is in half seconds -- so the drag runs in the parameter's own normalised range and
         the field shows the parameter's own text. A drag is one host gesture. */
@@ -154,9 +171,21 @@ namespace Ui
         void mouseDoubleClick (const juce::MouseEvent&) override;
         void visibilityChanged() override;
         void enablementChanged() override;
+        void resized() override;
+
+        /** Opens the field for a value to be typed, as a right-click does. */
+        void beginTyping();
+        bool isTyping() const noexcept { return typing != nullptr; }
 
     private:
         void endDrag();
+        void endTyping (bool commit);
+        juce::String shownText() const;
+
+        // Only there while a value is being typed.
+        std::unique_ptr<juce::TextEditor> typing;
+
+        std::unique_ptr<ClickAway> clickAway;
 
         juce::RangedAudioParameter& parameter;
         juce::String unit;

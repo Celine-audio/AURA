@@ -356,6 +356,32 @@ namespace Ui
     }
 
     //==========================================================================
+    ClickAway::ClickAway (juce::Component& c, std::function<void()> callback)
+        : owner (&c), onAway (std::move (callback))
+    {
+        juce::Desktop::getInstance().addGlobalMouseListener (this);
+    }
+
+    ClickAway::~ClickAway()
+    {
+        juce::Desktop::getInstance().removeGlobalMouseListener (this);
+    }
+
+    void ClickAway::mouseDown (const juce::MouseEvent& e)
+    {
+        // A click in the owner is editing -- the click that opened it reaches here too -- and
+        // anywhere else is away. Called after this click has been delivered, so nothing is
+        // taken away from under the desktop, and only if the owner is still there.
+        if (owner == nullptr || e.eventComponent == owner.getComponent() || owner->isParentOf (e.eventComponent))
+            return;
+
+        juce::MessageManager::callAsync ([safe = owner, callback = onAway]
+        {
+            if (safe != nullptr && callback != nullptr)
+                callback();
+        });
+    }
+
     ParameterBox::ParameterBox (juce::RangedAudioParameter& p, const juce::String& unitText)
         : parameter (p), unit (unitText)
     {
@@ -404,6 +430,33 @@ namespace Ui
 
         drawField (g, bounds, isEnabled() && isMouseOver (true), dragging, dimmed);
 
+        // The value as a bar, as Ableton draws one: from the left, or from zero where the
+        // range runs either side of it, so AMOUNT's cut and boost grow away from the middle.
+        {
+            const auto& range = parameter.getNormalisableRange();
+            const auto origin = range.start < 0.0f && range.end > 0.0f ? range.convertTo0to1 (0.0f) : 0.0f;
+            const auto value = parameter.convertTo0to1 (shown);
+
+            const auto inner = bounds.reduced (1.0f);
+            const auto x0 = inner.getX() + inner.getWidth() * juce::jmin (origin, value);
+            const auto x1 = inner.getX() + inner.getWidth() * juce::jmax (origin, value);
+
+            const auto fill = Theme::phFill();
+            g.setColour (dimmed ? fill.withMultipliedAlpha (0.5f) : Theme::underPointer (fill, isEnabled() && isMouseOver (true), dragging));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x0, inner.getY(), x1, inner.getBottom()));
+        }
+
+        // While a value is typed, the editor over the field says it instead.
+        if (typing == nullptr)
+            text (g, shownText(), bounds.reduced (textInset, 0.0f), mono (9.5f), dimmed ? Theme::phFaint() : Theme::phInk(),
+                  juce::Justification::centred);
+
+        if (! isEnabled())
+            g.endTransparencyLayer();
+    }
+
+    juce::String ParameterBox::shownText() const
+    {
         // The parameter's own words for its value, so the field says what a host would; the unit in
         // capitals after it, as every mono value on the page is written.
         auto words = parameter.getText (parameter.convertTo0to1 (shown), 16).toUpperCase();
@@ -412,15 +465,25 @@ namespace Ui
         if (unit.isNotEmpty() && words.containsAnyOf ("0123456789") && ! words.endsWithIgnoreCase (unit))
             words << " " << unit.toUpperCase();
 
-        text (g, words, bounds.reduced (textInset, 0.0f), mono (9.5f), dimmed ? Theme::phFaint() : Theme::phInk(),
-              juce::Justification::centred);
-
-        if (! isEnabled())
-            g.endTransparencyLayer();
+        return words;
     }
 
     void ParameterBox::mouseDown (const juce::MouseEvent& e)
     {
+        // A right-click types a value; it is what a field offers when asked.
+        if (e.mods.isPopupMenu())
+        {
+            beginTyping();
+            return;
+        }
+
+        // Alt-click puts the value back to its default, as it does in Ableton.
+        if (e.mods.isAltDown())
+        {
+            attachment->setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
+            return;
+        }
+
         lastY = e.position.y;
         exact = parameter.getValue();
         dragging = true;
@@ -455,9 +518,86 @@ namespace Ui
         repaint();
     }
 
-    void ParameterBox::mouseDoubleClick (const juce::MouseEvent&)
+    void ParameterBox::mouseDoubleClick (const juce::MouseEvent& e)
     {
-        attachment->setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
+        if (! e.mods.isPopupMenu())
+            attachment->setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
+    }
+
+    void ParameterBox::beginTyping()
+    {
+        if (typing != nullptr || ! isEnabled())
+            return;
+
+        endDrag();
+
+        typing = std::make_unique<juce::TextEditor> (getTitle());
+        auto& editor = *typing;
+
+        // Read at the moment it opens: it lives only as long as the typing does.
+        editor.setFont (mono (9.5f));
+        editor.setJustification (juce::Justification::centred);
+        editor.setIndents (0, 0);
+        editor.setBorder ({});
+        editor.setColour (juce::TextEditor::backgroundColourId, Theme::phTile());
+        editor.setColour (juce::TextEditor::textColourId, Theme::phInk());
+        editor.setColour (juce::TextEditor::highlightColourId, Theme::accent().withAlpha (0.4f));
+        editor.setColour (juce::TextEditor::highlightedTextColourId, Theme::phInk());
+        editor.setColour (juce::TextEditor::outlineColourId, Theme::accent());
+        editor.setColour (juce::TextEditor::focusedOutlineColourId, Theme::accent());
+        editor.setColour (juce::CaretComponent::caretColourId, Theme::accent());
+
+        // The number alone, so typing over it does not have to step round a unit.
+        editor.setText (parameter.getText (parameter.convertTo0to1 (shown), 16), false);
+        editor.selectAll();
+
+        // Return keeps what was typed, Escape what was there; clicking away keeps it, as a
+        // host's own fields do.
+        editor.onReturnKey = [this] { endTyping (true); };
+        editor.onEscapeKey = [this] { endTyping (false); };
+        editor.onFocusLost = [this] { endTyping (true); };
+
+        addAndMakeVisible (editor);
+        clickAway = std::make_unique<ClickAway> (*this, [this] { endTyping (true); });
+        resized();
+        if (isShowing())
+            editor.grabKeyboardFocus();
+
+        repaint();
+    }
+
+    void ParameterBox::endTyping (bool commit)
+    {
+        if (typing == nullptr)
+            return;
+
+        // Taken out of the member first: losing focus as it goes would end it a second time.
+        auto editor = std::move (typing);
+        const auto typed = editor->getText().trim();
+
+        // A number, whatever unit follows it, read by the parameter's own words so "+50" is
+        // fifty per cent here and 0.5 octaves there, and the range has the last word. A word
+        // only counts if it is the one the parameter itself says -- Smoothing's OFF.
+        const auto saysItsOwnWord = typed.equalsIgnoreCase (parameter.getText (0.0f, 16));
+
+        if (commit && (typed.containsAnyOf ("0123456789") || saysItsOwnWord))
+        {
+            const auto normalised = juce::jlimit (0.0f, 1.0f, parameter.getValueForText (typed));
+            attachment->setValueAsCompleteGesture (parameter.convertFrom0to1 (normalised));
+        }
+
+        clickAway.reset();
+        removeChildComponent (editor.get());
+
+        // Deleted once this call has unwound: the editor may be inside its own key handler.
+        juce::MessageManager::callAsync ([doomed = std::shared_ptr<juce::TextEditor> (editor.release())] {});
+        repaint();
+    }
+
+    void ParameterBox::resized()
+    {
+        if (typing != nullptr)
+            typing->setBounds (getLocalBounds());
     }
 
     void ParameterBox::endDrag()
@@ -475,13 +615,19 @@ namespace Ui
     void ParameterBox::visibilityChanged()
     {
         if (! isVisible())
+        {
             endDrag();
+            endTyping (false);
+        }
     }
 
     void ParameterBox::enablementChanged()
     {
         if (! isEnabled())
+        {
             endDrag();
+            endTyping (false);
+        }
 
         repaint();
     }

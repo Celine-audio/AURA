@@ -12,7 +12,8 @@
 
     The length steps by half a second up to ten seconds and by a whole one beyond,
     which is about as finely as anyone can tell two windows apart at either end. Holding
-    a button repeats it; double-clicking the readout types a value in.
+    a button repeats it; right-clicking the readout types a value in, and a double-click
+    puts back the default.
 
     It carries no label of its own: the sheet it stands in names the row RUNNING.
 */
@@ -28,6 +29,10 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    // The readout's clicks, heard here: a right-click types a length, a double-click resets it.
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     /** The colours its buttons and readout are told rather than read. */
     void applyColours();
@@ -68,6 +73,7 @@ private:
     StepButton minus { "Shorter", false };
     StepButton plus { "Longer", true };
     juce::Label readout;
+    std::unique_ptr<Ui::ClickAway> clickAway;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
     std::unique_ptr<juce::ParameterAttachment> windowAttachment;

@@ -44,8 +44,16 @@ WindowStepper::WindowStepper (juce::AudioProcessorValueTreeState& state, const c
     readout.getProperties().set ("celineKeepFont", true);
     readout.setFont (Ui::mono (9.5f));
     readout.setBorderSize ({});
-    readout.setEditable (false, true, false);
-    readout.setTooltip ("How many seconds back a running take reaches. Double-click to type a length.");
+    readout.setEditable (false, false, false);
+    readout.setTooltip ("How many seconds back a running take reaches.");
+    readout.addMouseListener (this, false);
+
+    // Clicking away keeps what was typed, as the value fields beside it do.
+    readout.onEditorShow = [this]
+    {
+        clickAway = std::make_unique<Ui::ClickAway> (readout, [this] { readout.hideEditor (false); });
+    };
+    readout.onEditorHide = [this] { clickAway.reset(); };
     readout.onTextChange = [this]
     {
         // Typed: read the number, whatever unit follows it, and let the parameter's range
@@ -74,7 +82,23 @@ WindowStepper::WindowStepper (juce::AudioProcessorValueTreeState& state, const c
     setSize (preferredWidth, preferredHeight);
 }
 
-WindowStepper::~WindowStepper() = default;
+WindowStepper::~WindowStepper()
+{
+    clickAway.reset();
+    readout.removeMouseListener (this);
+}
+
+void WindowStepper::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &readout && e.mods.isPopupMenu())
+        readout.showEditor();
+}
+
+void WindowStepper::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &readout && ! e.mods.isPopupMenu() && windowAttachment != nullptr)
+        windowAttachment->setValueAsCompleteGesture (windowParameter.convertFrom0to1 (windowParameter.getDefaultValue()));
+}
 
 float WindowStepper::stepFrom (float seconds, int direction, float minimum, float maximum) noexcept
 {

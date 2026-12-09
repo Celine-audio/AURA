@@ -302,9 +302,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 
     addAndMakeVisible (windowControl);
 
-    amountBox.setTooltip ("How much of the measured difference to apply. Below zero, the inverse. Drag up or down; double-click for 100 %.");
-    smoothingBox.setTooltip ("How finely the two curves are matched, in octaves. Drag up or down; double-click for the default.");
-    linkBox.setTooltip ("How much the left and right corrections are shared. Drag up or down; double-click for 100 %.");
+    amountBox.setTooltip ("How much of the measured difference to apply. Below zero, the inverse.");
+    smoothingBox.setTooltip ("How finely the two curves are matched, in octaves.");
+    linkBox.setTooltip ("How much the left and right corrections are shared.");
 
     for (auto* box : { &amountBox, &smoothingBox, &linkBox })
         addAndMakeVisible (box);

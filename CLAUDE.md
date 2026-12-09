@@ -136,8 +136,8 @@ makes each learned take only the last few seconds rather than everything since L
 was pressed, and keeps a match in force following it. Its control is `WindowStepper`
 (`source/ui/`), the settings row's RUNNING: an ON/OFF switch field, lit while Running is
 on, and beside it a "− 5.0 S +" stepper of fields that sets the length -- half-second
-steps up to ten seconds, whole ones past it, a held button repeats, a double-click on the
-readout types a value. The stepper stays usable, dimmed, while Running is off.
+steps up to ten seconds, whole ones past it, a held button repeats, a right-click on the
+readout types a value, as on every value field, and a double-click resets it. The stepper stays usable, dimmed, while Running is off.
 
 - **The window is read, not recorded.** Every capture analyzer keeps, beside its
   long-term sum, a ring of quarter-second segments of the same power
@@ -201,8 +201,9 @@ the other and moves the same greys. When PHONICS's look changes, change these wi
 - **The settings row** is the old bottom bar's idea -- a caption over each control -- in
   PHONICS's dress: each column a caption over a rule and a well holding its control.
   PHASE (segments), AMOUNT, SMOOTHING, L/R LINK and RUNNING. A
-  value is a `Ui::ParameterBox`: a field dragged up or down, shift for fine,
-  double-click for the default, the drag run in the parameter's own normalised range
+  value is a `Ui::ParameterBox`: a field filled up to its value in `phFill()`, as Ableton
+  draws one (from zero for AMOUNT, which runs both ways), dragged up or down, shift for fine,
+  right-click to type a value, double- or alt-click for the default, the drag run in the parameter's own normalised range
   and the field showing the parameter's own text.
 - **Editable and information are drawn differently**, as in PHONICS: what can be changed
   is a field with a rule round it; what is only reported (a status, the latency, the
