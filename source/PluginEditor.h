@@ -37,7 +37,7 @@ private:
 
     /** The update check's questions (LEAN's): asked from the timer once the window is on
         screen, one at a time, and gone with the window. */
-    Ui::UpdatePrompts updates { *this };
+    Celine::UpdatePrompts updates { *this, Ui::skin };
 
     void showExportPanel();
     void chooseFileAndExport (IrExport::Options options);

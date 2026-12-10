@@ -8,7 +8,7 @@
 */
 #include <CelineUI/Lean/Controls.h>
 #include <CelineUI/Lean/Style.h>
-#include <CelineUI/Lean/UpdatePrompts.h>
+#include <CelineUI/UpdatePrompts.h>
 #include <CelineUI/Lean/Windows.h>
 
 namespace Ui
