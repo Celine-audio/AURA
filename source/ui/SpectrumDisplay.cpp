@@ -58,7 +58,7 @@ SpectrumDisplay::SpectrumDisplay()
     previewButton.setLitRole (Theme::Role::stale);
     previewButton.setToggleState (true, juce::dontSendNotification);
     previewButton.setWantsKeyboardFocus (false);
-    previewButton.setTooltip ("Draw the preview of the EQ curve.");
+    previewButton.setTooltip ("Toggle EQ curve preview");
 
     previewButton.onClick = [this]
     {

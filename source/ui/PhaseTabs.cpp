@@ -22,8 +22,8 @@ PhaseTab::PhaseTab (const juce::String& tabTitle, const juce::String& actionText
     : title (tabTitle), accentRole (tabAccent), action (actionText), arms (armsCapture)
 {
     action.setGlyph (actionText.toUpperCase());
-    action.setTooltip (arms ? "Learn this signal from what is playing. Press again to stop."
-                            : "Match the current signal to the reference.");
+    action.setTooltip (arms ? "Learn spectrum from incoming audio"
+                            : "Match Current spectrum to Reference");
     action.setProminent (true);
     refreshActionLook();
     addAndMakeVisible (action);
@@ -39,7 +39,7 @@ void PhaseTab::enableImport()
     importButton = std::make_unique<Ui::Toggle> ("Load file");
     importButton->setGlyph (juce::String::fromUTF8 ("FILE\xe2\x80\xa6"));
     importButton->setProminent (true);
-    importButton->setTooltip ("Learn this signal from an audio file.");
+    importButton->setTooltip ("Learn spectrum from an audio file");
 
     addAndMakeVisible (*importButton);
     resized();
@@ -266,7 +266,7 @@ PhaseTabBar::PhaseTabBar()
     startBoth.setGlyph ("START BOTH");
     startBoth.setLitRole (Theme::Role::record);
     startBoth.setProminent (true);
-    startBoth.setTooltip ("Start learning the current signal and the reference together.");
+    startBoth.setTooltip ("Learn Current and Reference together");
     addAndMakeVisible (startBoth);
 
     tabs[(size_t) selected]->setSelected (true);
@@ -283,8 +283,8 @@ void PhaseTabBar::setLearning (bool currentIsLearning, bool referenceIsLearning)
     const auto both = currentLearning && referenceLearning;
     startBoth.setGlyph (both ? "STOP BOTH" : "START BOTH");
     startBoth.setToggleState (both, juce::dontSendNotification);
-    startBoth.setTooltip (both ? "Stop learning both signals."
-                               : "Start learning the current signal and the reference together.");
+    startBoth.setTooltip (both ? "Stop learning both signals"
+                               : "Learn Current and Reference together");
 }
 
 void PhaseTabBar::setSelected (Stage stage)

@@ -15,14 +15,14 @@ namespace
 ExportPanel::ExportPanel (bool linearPhase)
 {
     channels.setOptions ({ "MONO", "STEREO" });
-    channels.setOptionTooltips ({ "One correction in one channel",
-                                  "The left and right corrections as they stand" });
+    channels.setOptionTooltips ({ "Single-channel mono IR",
+                                  "Dual-channel stereo IR" });
     channels.setSelected (stereoIndex);
     channels.setTitle ("Channels");
 
     source.setOptions ({ "L", "R", "L+R" });
-    source.setOptionTooltips ({ "The left channel's correction", "The right channel's correction",
-                                "The average of the two" });
+    source.setOptionTooltips ({ "Use left channel correction", "Use right channel correction",
+                                "Average left and right corrections" });
     source.setSelected (midIndex);
     source.setTitle ("Derive a mono file from");
 
@@ -30,8 +30,8 @@ ExportPanel::ExportPanel (bool linearPhase)
     // the other is there because a minimum-phase file costs the convolver loading it no
     // latency and leaves no pre-ringing.
     phase.setOptions ({ "LINEAR", "MINIMUM" });
-    phase.setOptionTooltips ({ "Every frequency in step, at the cost of latency wherever it is loaded",
-                               "No latency, at the cost of some phase shift" });
+    phase.setOptionTooltips ({ "Preserves phase alignment, adds latency",
+                               "Zero latency, introduces phase shift" });
     phase.setSelected (linearPhase ? linearIndex : minimumIndex);
     phase.setTitle ("Phase");
 
@@ -52,7 +52,7 @@ ExportPanel::ExportPanel (bool linearPhase)
 
     source.setLocked (true);
 
-    exportButton.setTooltip ("Choose where to write the file");
+    exportButton.setTooltip ("Save impulse response as a WAV file");
     exportButton.onClick = [this]
     {
         const auto options = currentOptions();
@@ -65,15 +65,7 @@ ExportPanel::ExportPanel (bool linearPhase)
     cancelButton.onClick = [this] { close(); };
 
     for (auto* button : { &exportButton, &cancelButton })
-    {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
         addAndMakeVisible (button);
-    }
-
-    // Read once, at the moment the panel opens: it lives only as long as the call-out, and the
-    // theme cannot be edited while it is up.
-    exportButton.setColour (juce::TextButton::buttonColourId, Theme::accent());
 
     setSize (designWidth, designHeight);
 }
@@ -110,9 +102,11 @@ void ExportPanel::resized()
     for (auto* row : { &channels, &source, &phase })
         row->setBounds (area.removeFromTop (Space::row).withTrimmedLeft ((int) labelWidth).reduced (0, Space::cell / 2));
 
-    auto buttons = area.removeFromBottom (Space::row + Space::cell);
-    cancelButton.setBounds (buttons.removeFromLeft (96).reduced (0, Space::cell / 2));
-    exportButton.setBounds (buttons.removeFromRight (120).reduced (0, Space::cell / 2));
+    // At the foot's right, the one that does it rightmost, as every window's footer is.
+    auto buttons = area.removeFromBottom (Ui::WindowButton::height);
+    exportButton.setBounds (buttons.removeFromRight (exportButton.idealWidth()));
+    buttons.removeFromRight (6);
+    cancelButton.setBounds (buttons.removeFromRight (cancelButton.idealWidth()));
 }
 
 void ExportPanel::paint (juce::Graphics& g)

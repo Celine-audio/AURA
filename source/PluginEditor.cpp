@@ -116,87 +116,6 @@ namespace
     const juce::Identifier importFolderProperty { "importFolder" };
     const juce::Identifier viewShiftProperty { "viewShift" };
 
-    /** A themed message with a row of buttons -- juce::AlertWindow ignores the palette.
-        The first button is the accented choice. Each reports its index through onChoice;
-        the caller closes the window. Céline's, as it is there. */
-    class ChoicePrompt : public juce::Component
-    {
-    public:
-        ChoicePrompt (PluginLookAndFeel& lnf, const juce::String& text, const juce::StringArray& choices)
-        {
-            setLookAndFeel (&lnf);
-
-            message.setText (text, juce::dontSendNotification);
-            message.setFont (Fonts::light (14.0f));
-            message.setColour (juce::Label::textColourId, Theme::text());
-            message.setJustificationType (juce::Justification::topLeft);
-            addAndMakeVisible (message);
-
-            for (int i = 0; i < choices.size(); ++i)
-            {
-                auto* button = buttons.add (new juce::TextButton (choices[i]));
-
-                if (i == 0)
-                {
-                    button->setColour (juce::TextButton::buttonColourId, Theme::accent());
-                    button->setColour (juce::TextButton::textColourOffId, Theme::text());
-                }
-
-                button->onClick = [this, i] { if (onChoice) onChoice (i); };
-                addAndMakeVisible (button);
-            }
-
-            // Wide enough for the buttons side by side, tall enough for the wrapped text.
-            int rowWidth = 0;
-
-            for (auto* button : buttons)
-            {
-                button->changeWidthToFitText (buttonHeight);
-                button->setSize (juce::jmax (button->getWidth() + 16, 96), buttonHeight);
-                rowWidth += button->getWidth() + buttonGap;
-            }
-
-            const int width = juce::jmax (360, rowWidth - buttonGap + 2 * margin);
-
-            juce::AttributedString wrapped;
-            wrapped.append (text, message.getFont());
-            juce::TextLayout layout;
-            layout.createLayout (wrapped, static_cast<float> (width - 2 * margin - 10));
-
-            // Last, per the house rule: it fires resized(), which places the buttons.
-            setSize (width, 2 * margin + juce::roundToInt (layout.getHeight()) + 14 + 14 + buttonHeight);
-        }
-
-        ~ChoicePrompt() override { setLookAndFeel (nullptr); }
-
-        void paint (juce::Graphics& g) override { g.fillAll (Theme::chrome()); }
-
-        void resized() override
-        {
-            auto area = getLocalBounds().reduced (margin);
-            auto row = area.removeFromBottom (buttonHeight);
-
-            // Right to left, so the first choice sits leftmost.
-            for (int i = buttons.size(); --i >= 0;)
-            {
-                buttons[i]->setBounds (row.removeFromRight (buttons[i]->getWidth()));
-                row.removeFromRight (buttonGap);
-            }
-
-            area.removeFromBottom (14);
-            message.setBounds (area);
-        }
-
-        std::function<void (int choice)> onChoice;
-
-    private:
-        static constexpr int margin = 18;
-        static constexpr int buttonHeight = 30;
-        static constexpr int buttonGap = 8;
-
-        juce::Label message;
-        juce::OwnedArray<juce::TextButton> buttons;
-    };
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)
@@ -265,7 +184,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     bypassAttachment = std::make_unique<juce::ButtonParameterAttachment> (
         *processorRef.getAPVTS().getParameter (ParamID::bypass), bypassButton);
 
-    exportButton.setTooltip ("Export the correction as an impulse response.");
+    exportButton.setTooltip ("Export correction as an impulse response");
     exportButton.setWantsKeyboardFocus (false);
     exportButton.setMouseClickGrabsKeyboardFocus (false);
     exportButton.onClick = [this] { showExportPanel(); };
@@ -276,8 +195,8 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     // PROCESSING: the phase, a row of two segments. The choice parameter's value is its
     // index, so Linear is 0 and Minimum 1.
     phaseSegments.setOptions ({ "LINEAR", "MINIMUM" });
-    phaseSegments.setOptionTooltips ({ "Linear phase: no phase shift, at the cost of latency.",
-                                       "Minimum phase: no latency, at the cost of some phase shift." });
+    phaseSegments.setOptionTooltips ({ "Preserves phase alignment, adds latency",
+                                       "Zero latency, introduces phase shift" });
     phaseSegments.setStyle (false, 8.5f);
     phaseSegments.setTitle ("Phase");
     addAndMakeVisible (phaseSegments);
@@ -302,9 +221,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 
     addAndMakeVisible (windowControl);
 
-    amountBox.setTooltip ("How much of the measured difference to apply. Below zero, the inverse.");
-    smoothingBox.setTooltip ("How finely the two curves are matched, in octaves.");
-    linkBox.setTooltip ("How much the left and right corrections are shared.");
+    amountBox.setTooltip ("Amount of correction to apply (negative inverts)");
+    smoothingBox.setTooltip ("Frequency smoothing width in octaves");
+    linkBox.setTooltip ("Stereo link between left and right corrections");
 
     for (auto* box : { &amountBox, &smoothingBox, &linkBox })
         addAndMakeVisible (box);
@@ -772,11 +691,11 @@ void PluginEditor::showSettingsMenu()
     menu.addItem (updates);
 
     juce::PopupMenu::Item theme ("Theme" + ellipsis);
-    theme.setAction ([this] { showThemeWindow (this); });
+    theme.setAction ([this] { Ui::showThemeWindow (this); });
     menu.addItem (theme);
 
     juce::PopupMenu::Item about ("About " + juce::String (JucePlugin_Name) + ellipsis);
-    about.setAction ([this] { showAboutWindow (this); });
+    about.setAction ([this] { Ui::showAboutWindow (this); });
     menu.addItem (about);
 
     // A menu has no parent to inherit a look and feel from.
@@ -785,22 +704,6 @@ void PluginEditor::showSettingsMenu()
 }
 
 //==============================================================================
-juce::DialogWindow* PluginEditor::launchPrompt (const juce::String& title, std::unique_ptr<juce::Component> content)
-{
-    juce::DialogWindow::LaunchOptions options;
-    options.dialogTitle = title;
-    options.dialogBackgroundColour = Theme::chrome();
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.content.setOwned (content.release());
-
-    // Async, and the window deletes itself, so it is closed with exitModalState().
-    auto* window = options.launchAsync();
-    openPrompt = window;
-    return window;
-}
-
 void PluginEditor::offerUpdateChecksOnFirstRun()
 {
     UpdateCheck::Preferences preferences;
@@ -808,40 +711,29 @@ void PluginEditor::offerUpdateChecksOnFirstRun()
     if (preferences.hasBeenOffered())
         return;
 
-    // Only with a window on screen, and marked as soon as it is asked: closing the
-    // question leaves the checks off, and it is not asked again.
+    // Only with a window on screen, and marked as soon as it is asked: closing the question
+    // leaves the checks off, and it is not asked again.
     jassert (isShowing());
     preferences.markOffered();
 
     const auto name = UpdateCheck::productName();
 
-    auto prompt = std::make_unique<ChoicePrompt> (
-        lookAndFeel,
+    openPrompt = Ui::showPrompt (
+        this, name + " updates", "Check for updates?",
         "Check for a newer version of " + name + " when it starts?\n\n"
-            "Once per launch, " + name + " asks GitHub for its newest release and tells "
-            "you if it is newer than the one you have. Nothing about you or your "
-            "sessions is sent.\n\n"
-            "You can change this later in the Settings menu.",
-        juce::StringArray { "Check for updates", "No thanks" });
+            "You can change this later in the settings menu.",
+        { "Check for updates", "No thanks" },
+        [safe = juce::Component::SafePointer<PluginEditor> (this)] (int choice)
+        {
+            if (choice != 0)
+                return;
 
-    auto* raw = prompt.get();
-    const juce::Component::SafePointer<juce::DialogWindow> dialog (launchPrompt (name + " updates", std::move (prompt)));
-    const juce::Component::SafePointer<PluginEditor> safe (this);
+            UpdateCheck::Preferences().setEnabled (true);
 
-    raw->onChoice = [safe, dialog] (int choice)
-    {
-        if (dialog != nullptr)
-            dialog->exitModalState (0);
-
-        if (choice != 0)
-            return;
-
-        UpdateCheck::Preferences().setEnabled (true);
-
-        // And check this launch too.
-        if (safe != nullptr)
-            safe->startUpdateCheckIfEnabled();
-    };
+            // And this launch too.
+            if (safe != nullptr)
+                safe->startUpdateCheckIfEnabled();
+        });
 }
 
 void PluginEditor::startUpdateCheckIfEnabled()
@@ -861,28 +753,20 @@ void PluginEditor::announceUpdate (const juce::String& version)
 
     const auto name = UpdateCheck::productName();
 
-    auto prompt = std::make_unique<ChoicePrompt> (
-        lookAndFeel,
-        "A new update is available.\n\n"
-            + name + " " + version + " is out. You have " + UpdateCheck::installedVersion() + ".",
-        juce::StringArray { "Download", "Remind me later", "Turn off update checks" });
+    openPrompt = Ui::showPrompt (
+        this, name + " update", "Update available",
+        name + " " + version + " is out. You have " + UpdateCheck::installedVersion() + ".",
+        { "Download", "Remind me later", "Turn off update checks" },
+        [] (int choice)
+        {
+            // The releases page rather than a file: the right download depends on the machine.
+            if (choice == 0)
+                UpdateCheck::releasesPage().launchInDefaultBrowser();
+            else if (choice == 2)
+                UpdateCheck::Preferences().setEnabled (false);
 
-    auto* raw = prompt.get();
-    const juce::Component::SafePointer<juce::DialogWindow> dialog (launchPrompt (name + " update", std::move (prompt)));
-
-    raw->onChoice = [dialog] (int choice)
-    {
-        if (dialog != nullptr)
-            dialog->exitModalState (0);
-
-        // The releases page rather than a file: the right download depends on the machine.
-        if (choice == 0)
-            UpdateCheck::releasesPage().launchInDefaultBrowser();
-        else if (choice == 2)
-            UpdateCheck::Preferences().setEnabled (false);
-
-        // "Remind me later" does nothing: the next launch asks again.
-    };
+            // "Remind me later", or closing it, does nothing: the next launch asks again.
+        });
 }
 
 void PluginEditor::showExportPanel()
@@ -919,16 +803,7 @@ void PluginEditor::chooseFileAndExport (IrExport::Options options)
         // Only the failure is worth interrupting for: a successful write is
         // confirmed by the file being where the chooser put it.
         if (result.failed())
-        {
-            juce::NativeMessageBox::showAsync (
-                juce::MessageBoxOptions()
-                    .withIconType (juce::MessageBoxIconType::WarningIcon)
-                    .withTitle ("Export failed")
-                    .withMessage (result.getErrorMessage())
-                    .withButton ("OK")
-                    .withAssociatedComponent (this),
-                nullptr);
-        }
+            Ui::showPrompt (this, "Export IR", "Export failed", result.getErrorMessage(), { "OK" });
 
         refreshState();
     });
@@ -973,16 +848,8 @@ void PluginEditor::chooseFileToImport (PhaseTabBar::Stage stage)
             // Like an export, only the failure is worth interrupting for: success shows
             // as the file's name on the tab and its spectrum on the graph.
             if (result.failed())
-            {
-                juce::NativeMessageBox::showAsync (
-                    juce::MessageBoxOptions()
-                        .withIconType (juce::MessageBoxIconType::WarningIcon)
-                        .withTitle ("Could not load the file")
-                        .withMessage (result.getErrorMessage())
-                        .withButton ("OK")
-                        .withAssociatedComponent (safe.getComponent()),
-                    nullptr);
-            }
+                Ui::showPrompt (safe.getComponent(), "Learn from a file", "Could not load the file",
+                                result.getErrorMessage(), { "OK" });
 
             safe->refreshState();
         });

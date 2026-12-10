@@ -105,6 +105,25 @@ namespace Ui
         glyphs.draw (g);
     }
 
+    juce::String upper (const juce::String& s)
+    {
+        juce::String result;
+
+        for (auto c : s)
+        {
+            c = juce::CharacterFunctions::toUpperCase (c);
+
+            // Latin-1's small letters with accents sit 0x20 above their capitals, all but the
+            // division sign among them and the y with diaeresis, whose capital is elsewhere.
+            if (c >= 0xe0 && c <= 0xfe && c != 0xf7)
+                c -= 0x20;
+
+            result += juce::String::charToString (c);
+        }
+
+        return result;
+    }
+
     void drawTitle (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float height)
     {
         text (g, title, area, spaced (bold (height), 1.2f), Theme::phLabel());

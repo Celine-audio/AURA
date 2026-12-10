@@ -23,8 +23,7 @@ WindowStepper::WindowStepper (juce::AudioProcessorValueTreeState& state, const c
 {
     toggle.setClickingTogglesState (true);
     toggle.setGlyph ("OFF");
-    toggle.setTooltip ("Running: match to the last few seconds only. Each take forgets what is older than the window, "
-                       "and a match in force follows it on its own.");
+    toggle.setTooltip ("Continuously learn over a rolling window and auto-update active matches");
     toggle.onStateChange = [this] { refreshEnablement(); };
     addAndMakeVisible (toggle);
 
@@ -35,8 +34,8 @@ WindowStepper::WindowStepper (juce::AudioProcessorValueTreeState& state, const c
         addAndMakeVisible (button);
     }
 
-    minus.setTooltip ("A shorter window.");
-    plus.setTooltip ("A longer window.");
+    minus.setTooltip ("Decrease window length");
+    plus.setTooltip ("Increase window length");
     minus.onClick = [this] { step (-1); };
     plus.onClick = [this] { step (+1); };
 
@@ -45,7 +44,7 @@ WindowStepper::WindowStepper (juce::AudioProcessorValueTreeState& state, const c
     readout.setFont (Ui::mono (9.5f));
     readout.setBorderSize ({});
     readout.setEditable (false, false, false);
-    readout.setTooltip ("How many seconds back a running take reaches.");
+    readout.setTooltip ("Rolling capture window length in seconds");
     readout.addMouseListener (this, false);
 
     // Clicking away keeps what was typed, as the value fields beside it do.

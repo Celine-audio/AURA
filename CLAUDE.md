@@ -136,8 +136,10 @@ makes each learned take only the last few seconds rather than everything since L
 was pressed, and keeps a match in force following it. Its control is `WindowStepper`
 (`source/ui/`), the settings row's RUNNING: an ON/OFF switch field, lit while Running is
 on, and beside it a "− 5.0 S +" stepper of fields that sets the length -- half-second
-steps up to ten seconds, whole ones past it, a held button repeats, a right-click on the
-readout types a value, as on every value field, and a double-click resets it. The stepper stays usable, dimmed, while Running is off.
+steps up to ten seconds, whole ones past it, and a held button repeats. The readout
+behaves like every value field: **right-click to type a length** (Return or a click
+anywhere else keeps it, Escape drops it) and **double-click to reset** it to 5 s. The
+stepper stays usable, dimmed, while Running is off.
 
 - **The window is read, not recorded.** Every capture analyzer keeps, beside its
   long-term sum, a ring of quarter-second segments of the same power
@@ -212,6 +214,35 @@ the other and moves the same greys. When PHONICS's look changes, change these wi
 The window keeps a fixed 2:1 aspect and its **minimum width, 1000 px**, is what leaves each
 chevron room for its name, status and fields.
 
+## The windows
+
+**Every window the plugin opens is `source/ui/Windows.h/.cpp`**, the same two files in AURA
+and PHONICS, byte for byte: About, the theme editor, and every question or message
+(`Ui::showPrompt` -- the update question and notice, a failed export, a file that would not
+load). Nothing opens `NativeMessageBox` or the kit's `AboutPanel` / `ThemePanel` any more;
+those draw the kit's look, not this one.
+
+- **One frame, `Ui::WindowPage`**: the toolbar's masthead (mark, hairline, name), then a
+  `phPage` page 10 px in, its section title in Inter Heavy spaced capitals with a plain-text
+  aside at the right (only the theme editor's UNSAVED CHANGES; no tagline, no theme name), the content, and a footer row of buttons
+  at the bottom right. A new window is a `WindowPage` that lays out its content and adds its
+  buttons; `Ui::openWindow` puts it in a self-deleting, non-blocking window with a native
+  title bar, its own `PluginLookAndFeel`, and a palette listener.
+- **Buttons are `Ui::WindowButton`**: spaced capitals on a square field, the primary a step
+  lighter (`phTrack`, ink text), the rest `phControl` with dimmed text. **Never the accent**:
+  that stays for what is selected or touched. The first button added is the primary and the
+  rightmost, and Return presses it. The export call-out uses the same buttons.
+- **Closing a window is a choice.** A prompt's `onChoice` gets -1 when it is closed, exactly
+  once; the theme editor asks Save / Discard / Cancel first when there are unsaved colours.
+- **Capitals go through `Ui::upper`**, not `toUpperCase`, which left "CéLINE".
+- `tests/PopupTests.cpp` renders each window to `window-*.png` in the temp folder and moves
+  every theme role to check no shipped colour is left on screen.
+
+**Meant to move into CelineUI.** The files depend only on `Style`, `Controls` and
+`PluginLookAndFeel`, themselves shared byte for byte; when the PHONICS look goes into the
+kit, these go with it and replace `AboutPanel` and `ThemePanel`. Until then, change them in
+both plugins at once.
+
 ## Releases
 
 `.github/workflows/release.yml` builds on all three platforms and attaches one zip per
@@ -273,8 +304,9 @@ The shape of it, in four files:
   function-local static: a palette at namespace scope could be read by a look and feel
   constructed before it.
 - **`CelineUI/Theme.h`** — the accessors, each a lookup, each documented with what it is *for*.
-- **`CelineUI/ThemePanel.h/.cpp`** — the editor. Live: a colour changed there reaches the
-  window behind it on the next repaint, so there is no Apply to forget.
+- **`ThemePage`** in `source/ui/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
+  opened). Live: a colour changed there reaches the window behind it on the next repaint, so
+  there is no Apply to forget.
 
 **Renaming a role breaks every theme anybody has saved**, because the identifier is the
 key in the file. Adding one is free — an unknown key is ignored and a missing one keeps

@@ -90,6 +90,7 @@ namespace Ui
     void text (juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Font,
                juce::Colour, juce::Justification = juce::Justification::centredLeft);
 
-    /** The design's mono values are upper-case: "7.0 CM", "0.34 S". */
-    inline juce::String upper (const juce::String& s) { return s.toUpperCase(); }
+    /** The design's mono values and labels are upper-case: "7.0 CM", "0.34 S", "CÉLINE AUDIO".
+        Not `toUpperCase` alone, which leaves an accented letter as it was in some locales. */
+    juce::String upper (const juce::String&);
 }

@@ -1,10 +1,9 @@
 #pragma once
 
 #include "PluginProcessor.h"
-#include <CelineUI/AboutPanel.h>
-#include <CelineUI/ThemePanel.h>
 #include "ui/ExportPanel.h"
 #include "ui/PluginLookAndFeel.h"
+#include "ui/Windows.h"
 #include <CelineUI/Theme.h>
 #include "ui/Controls.h"
 #include "ui/PhaseTabs.h"
@@ -48,16 +47,12 @@ private:
     /** "A new update is available": Download, Remind me later, or turn checks off. */
     void announceUpdate (const juce::String& version);
 
-    /** Puts a themed question up in a window of its own, asynchronously -- never a
-        modal loop inside a host -- and remembers it as openPrompt. */
-    juce::DialogWindow* launchPrompt (const juce::String& title, std::unique_ptr<juce::Component> content);
-
     /** Whether this window has asked its first-run question yet. Asked from the timer,
         once the window is actually on screen in front of somebody. */
     bool updateQuestionChecked = false;
 
     /** The question this window has up, if any; one at a time. Null once answered. */
-    juce::Component::SafePointer<juce::DialogWindow> openPrompt;
+    juce::Component::SafePointer<juce::DocumentWindow> openPrompt;
 
     void showExportPanel();
     void chooseFileAndExport (IrExport::Options options);

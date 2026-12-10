@@ -668,7 +668,7 @@ namespace Ui
         track.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         track.setDoubleClickReturnValue (true, parameter.convertFrom0to1 (parameter.getDefaultValue()));
         track.setTitle ("Output");
-        track.setTooltip ("Output trim. Double-click for 0 dB.");
+        track.setTooltip ("Output gain trim");
         track.onValueChange = [this] { repaint(); };
         addAndMakeVisible (track);
 

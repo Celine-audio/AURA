@@ -2,6 +2,7 @@
 
 #include "../dsp/IrExport.h"
 #include "Controls.h"
+#include "Windows.h"
 
 #include <functional>
 
@@ -41,7 +42,8 @@ private:
     void close();
 
     Ui::Segments channels, source, phase;
-    juce::TextButton exportButton { juce::String::fromUTF8 ("EXPORT\xe2\x80\xa6") }, cancelButton { "CANCEL" };
+    // The windows' buttons, so the call-out answers as they do: EXPORT… the one Return would press.
+    Ui::WindowButton exportButton { juce::String::fromUTF8 ("Export\xe2\x80\xa6"), true }, cancelButton { "Cancel" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportPanel)
 };
