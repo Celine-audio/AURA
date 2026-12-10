@@ -45,12 +45,11 @@ runs tests and benchmarks together. On macOS a universal binary needs
 - `source/dsp/` — `MatchEngine` (learning and the correction), `FilterDesigner`
   (minimum and linear phase), `PartitionedConvolver`, `SpectrumAnalyzer`, `IrExport`
 - `source/ui/` — AURA's own interface: `SpectrumDisplay`, `PhaseTabs`, `ExportPanel`,
-  `PlotGeometry`, `WindowStepper`; PHONICS's `Style` (fonts, `Ui::Space`) and `Controls`
-  (fields, segments, the toolbar's trim, plus AURA's `ParameterBox`); and
-  `PluginLookAndFeel` — the seam the house kit is extended through. The kit itself is in
+  `PlotGeometry`, `WindowStepper`; `Lean.h`, which brings the kit's LEAN look into `Ui`;
+  and `PluginLookAndFeel` — the seam the house kit is extended through. The kit itself is in
   `modules/CelineUI`; see "The house kit"
-- `source/PluginHouseOverrides.h` — the faces and corner radius the kit draws its own
-  windows with (see "The window's look")
+- `source/PluginHouseOverrides.h` — LEAN's faces and corner radius, for the kit's own
+  drawing (see "The window's look")
 - `tests/` — Catch2; `benchmarks/` — Catch2 benchmarks
 - `assets/` — embedded as BinaryData by `cmake/Assets.cmake`, everything in the folder
 - `JUCE/`, `cmake/`, `modules/clap-juce-extensions`, `modules/CelineUI` — submodules
@@ -160,7 +159,9 @@ stepper stays usable, dimmed, while Running is off.
 
 ## Update checks
 
-Céline's mechanism, carried over (`source/UpdateCheck.h`). It asks GitHub's
+LEAN's, in the kit: `CelineUI/Lean/UpdateCheck.h` for the check and `UpdatePrompts.h` for the
+two questions, which the editor holds (`updates`), polls from its timer and puts in the settings
+menu. Céline's mechanism, with the same settings keys. It asks GitHub's
 `releases/latest` for the repository in `ProductInfo::repositoryUrl` whether a newer
 AURA is out. **Off until the user says yes**: the first time a window is on screen they
 are asked once, closing the question is a no, and the settings menu has "Check for
@@ -173,14 +174,16 @@ never touch the network: a test editor is never on screen, so it never starts th
 
 ## The window's look
 
-**PHONICS's look, taken whole** -- the user's decision: AURA and PHONICS are one visual
-family. Neutral greys, square corners, Inter Medium labels in spaced capitals, JetBrains
-Mono for every number, and the accent only for what is selected or being touched. The
-source is PHONICS's own code, not a re-drawing of it: `ui/Style`, `ui/Controls` and
-`ui/PluginLookAndFeel` are PHONICS's files, `PluginHouseOverrides.h` is its values (square
-corners, Inter in the kit's windows), and `PluginThemeRoles.h` carries its `ph*` greys under
-their own names and its values for the shared roles -- so a theme saved in one loads into
-the other and moves the same greys. When PHONICS's look changes, change these with it.
+**LEAN, the look AURA shares with PHONICS** -- the user's decision: one visual family.
+Neutral greys, square corners, Inter Medium labels in spaced capitals, JetBrains Mono for
+every number, and the accent only for what is selected or being touched. It lives in the kit,
+`CelineUI/Lean` (namespace `Celine::Lean`, linked as `CelineUILean`): the typography and
+spacing (`Style`), the controls (`Controls`), the look and feel, the windows, the update check
+and its prompts, the `ph*` greys and the corner radius and faces. `source/ui/Lean.h` brings it
+into `Ui` with one line, so the plugin's code writes `Ui::NumberBox`; `PluginThemeRoles.h`,
+`PluginTheme.h`, `PluginHouseOverrides.h` and `ui/PluginLookAndFeel.h` each say "LEAN" in a line
+or two. A change to the look is a change to the kit (see "The house kit"), and reaches PHONICS
+with it.
 
 - **The toolbar** is PHONICS's: the house mark, a hairline, the name in Inter ExtraBold;
   at the right EXPORT IR in words, the OUTPUT trim (`Ui::OutputFader`), and bypass and
@@ -216,8 +219,8 @@ chevron room for its name, status and fields.
 
 ## The windows
 
-**Every window the plugin opens is `source/ui/Windows.h/.cpp`**, the same two files in AURA
-and PHONICS, byte for byte: About, the theme editor, and every question or message
+**Every window the plugin opens is LEAN's** (`CelineUI/Lean/Windows.h`): About, the theme
+editor, and every question or message
 (`Ui::showPrompt` -- the update question and notice, a failed export, a file that would not
 load). Nothing opens `NativeMessageBox` or the kit's `AboutPanel` / `ThemePanel` any more;
 those draw the kit's look, not this one.
@@ -235,13 +238,14 @@ those draw the kit's look, not this one.
 - **Closing a window is a choice.** A prompt's `onChoice` gets -1 when it is closed, exactly
   once; the theme editor asks Save / Discard / Cancel first when there are unsaved colours.
 - **Capitals go through `Ui::upper`**, not `toUpperCase`, which left "CéLINE".
-- `tests/PopupTests.cpp` renders each window to `window-*.png` in the temp folder and moves
-  every theme role to check no shipped colour is left on screen.
+- The kit's `tests/Lean/WindowTests.cpp` renders each window to `window-*.png` in the temp
+  folder and moves every theme role to check no shipped colour is left on screen;
+  `tests/PopupTests.cpp` here renders the export call-out, and `EditorRenderTests.cpp` the
+  whole window, to `aura-editor.png`.
 
-**Meant to move into CelineUI.** The files depend only on `Style`, `Controls` and
-`PluginLookAndFeel`, themselves shared byte for byte; when the PHONICS look goes into the
-kit, these go with it and replace `AboutPanel` and `ThemePanel`. Until then, change them in
-both plugins at once.
+**The windows are LEAN's**, in the kit (`CelineUI/Lean/Windows.h/.cpp`), and so is everything
+they stand on. A change to them is a kit change: make it in `../CelineUI`, try it in every LEAN
+plugin, commit the kit, then move each plugin's pin.
 
 ## Releases
 
@@ -304,7 +308,7 @@ The shape of it, in four files:
   function-local static: a palette at namespace scope could be read by a look and feel
   constructed before it.
 - **`CelineUI/Theme.h`** — the accessors, each a lookup, each documented with what it is *for*.
-- **`ThemePage`** in `source/ui/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
+- **`ThemePage`** in `CelineUI/Lean/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
   opened). Live: a colour changed there reaches the window behind it on the next repaint, so
   there is no Apply to forget.
 

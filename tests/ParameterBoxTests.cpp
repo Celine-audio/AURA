@@ -1,5 +1,5 @@
 #include "helpers/test_helpers.h"
-#include "ui/Controls.h"
+#include <ui/Lean.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

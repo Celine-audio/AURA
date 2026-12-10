@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include "Controls.h"
+#include "Lean.h"
 
 /**
     Running, and how many seconds back it reads, as one row of PHONICS's fields: a switch

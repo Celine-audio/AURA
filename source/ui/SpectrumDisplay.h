@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Controls.h"
+#include "Lean.h"
 #include "PlotGeometry.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>

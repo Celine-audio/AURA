@@ -1,8 +1,7 @@
 #pragma once
 
 #include "../dsp/IrExport.h"
-#include "Controls.h"
-#include "Windows.h"
+#include "Lean.h"
 
 #include <functional>
 

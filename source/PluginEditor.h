@@ -3,9 +3,8 @@
 #include "PluginProcessor.h"
 #include "ui/ExportPanel.h"
 #include "ui/PluginLookAndFeel.h"
-#include "ui/Windows.h"
+#include "ui/Lean.h"
 #include <CelineUI/Theme.h>
-#include "ui/Controls.h"
 #include "ui/PhaseTabs.h"
 #include "ui/SpectrumDisplay.h"
 #include "ui/WindowStepper.h"
@@ -36,23 +35,9 @@ private:
     // The licence notice, which inside a host is the only route to it.
     void showSettingsMenu();
 
-    // Update checks, Céline's mechanism -- see UpdateCheck.h.
-
-    /** Asks once per machine whether to check for updates. Closing the question means no. */
-    void offerUpdateChecksOnFirstRun();
-
-    /** Starts this launch's one check, if the user wants checks and none has started. */
-    void startUpdateCheckIfEnabled();
-
-    /** "A new update is available": Download, Remind me later, or turn checks off. */
-    void announceUpdate (const juce::String& version);
-
-    /** Whether this window has asked its first-run question yet. Asked from the timer,
-        once the window is actually on screen in front of somebody. */
-    bool updateQuestionChecked = false;
-
-    /** The question this window has up, if any; one at a time. Null once answered. */
-    juce::Component::SafePointer<juce::DocumentWindow> openPrompt;
+    /** The update check's questions (LEAN's): asked from the timer once the window is on
+        screen, one at a time, and gone with the window. */
+    Ui::UpdatePrompts updates { *this };
 
     void showExportPanel();
     void chooseFileAndExport (IrExport::Options options);
