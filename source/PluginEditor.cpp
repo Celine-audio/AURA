@@ -4,7 +4,6 @@
 
 #include <CelineUI/EmbeddedAssets.h>
 #include <CelineUI/Fonts.h>
-#include <CelineUI/IconButton.h>
 
 #include <cmath>
 
