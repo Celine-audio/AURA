@@ -73,8 +73,10 @@ PluginProcessor::PluginProcessor()
 PluginProcessor::~PluginProcessor()
 {
     // First, so a file being read stops at its next block instead of holding up the
-    // pool's destructor for the rest of the song.
+    // pool's destructor for the rest of the song. Join the pool explicitly before any
+    // member is torn down.
     stopImporting.store (true);
+    importPool.removeAllJobs (true, 5000);
 
     for (auto* id : ParamID::filterShaping)
         apvts.removeParameterListener (id, this);
@@ -170,9 +172,7 @@ void PluginProcessor::setCapturing (Side side, bool shouldCapture)
     if (shouldCapture)
     {
         ++importTickets[(size_t) side];
-
-        if (importingSide == side)
-            importingSide.reset();
+        importing[(size_t) side] = false;
     }
 
     engine.setCapturing (side, shouldCapture);
@@ -186,7 +186,7 @@ void PluginProcessor::importTakeFromFile (Side side, const juce::File& file,
     engine.setCapturing (side, false);
 
     const auto ticket = ++importTickets[(size_t) side];
-    importingSide = side;
+    importing[(size_t) side] = true;
 
     importPool.addJob ([this, weak = juce::WeakReference<PluginProcessor> (this), side, ticket, file,
                         callback = std::move (onFinished)]
@@ -211,7 +211,7 @@ void PluginProcessor::finishImport (Side side, std::uint32_t ticket, const juce:
     if (ticket != importTickets[(size_t) side])
         return;
 
-    importingSide.reset();
+    importing[(size_t) side] = false;
 
     if (result.succeeded())
         engine.importTake (side, std::move (result.magnitudes), result.sampleRate, name);
@@ -367,6 +367,9 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     auto mainOutput = getBusBuffer (buffer, false, 0);
     const auto numSamples = buffer.getNumSamples();
 
+    if (numSamples <= 0)
+        return;
+
     // Clear any output channels that have no matching input.
     for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
         buffer.clear (i, 0, numSamples);
@@ -408,6 +411,9 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     // more than it promised. A buffer referring to the block's own channels allocates
     // nothing, so this costs only the loop.
     const auto pieceSize = bypassFade.getMaxBlockSize();
+
+    if (pieceSize <= 0)
+        return;
 
     for (int start = 0; start < numSamples; start += pieceSize)
     {
@@ -463,6 +469,10 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
         return;
 
     const auto xml = state.createXml();
+
+    if (xml == nullptr)
+        return;
+
     engine.saveTo (*xml->createNewChildElement ("MatchState"));
     copyXmlToBinary (*xml, destData);
 }

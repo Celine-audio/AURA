@@ -52,7 +52,12 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override
+    {
+        return engine.isMatched() && engine.getSampleRate() > 0.0
+                   ? (double) MatchEngine::irLength / engine.getSampleRate()
+                   : 0.0;
+    }
 
     // Hosts cope badly with a plugin reporting no programs, so report one we ignore.
     int getNumPrograms() override { return 1; }
@@ -83,7 +88,7 @@ public:
     void importTakeFromFile (Side, const juce::File&, std::function<void (const juce::Result&)> onFinished);
 
     /** True from importTakeFromFile() until the file has landed or been given up. */
-    bool isImportingTake (Side side) const noexcept { return importingSide == side; }
+    bool isImportingTake (Side side) const noexcept { return importing[(size_t) side]; }
 
     /** The file this side's take came from, or empty when it was learned. */
     juce::String getImportedTakeName (Side side) const { return engine.getImportedTakeName (side); }
@@ -236,20 +241,22 @@ private:
     void finishImport (Side, std::uint32_t ticket, const juce::String& name,
                        AudioFileSpectrum::Result, const std::function<void (const juce::Result&)>& onFinished);
 
-    std::optional<Side> importingSide;
+    std::array<bool, 2> importing { false, false };
     std::array<std::uint32_t, 2> importTickets {};
+
+    // A read finishes on a worker thread and comes back by message; the plugin may have
+    // been closed in between. Declared before importPool so the pool joins its worker
+    // thread before masterReference is torn down.
+    JUCE_DECLARE_WEAK_REFERENCEABLE (PluginProcessor)
 
     // Set as the plugin closes, so a read in progress gives its thread back at once
     // rather than decoding the rest of a song nobody is waiting for.
     std::atomic<bool> stopImporting { false };
 
     // Declared last so it is destroyed first: the pool waits for a running read, and
-    // that read is still using stopImporting above.
+    // that read is still using stopImporting and weak references above.
     juce::ThreadPool importPool { juce::ThreadPoolOptions{}.withThreadName ("AURA file import")
                                                           .withNumberOfThreads (1) };
 
-    // A read finishes on a worker thread and comes back by message; the plugin may have
-    // been closed in between.
-    JUCE_DECLARE_WEAK_REFERENCEABLE (PluginProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)
 };
