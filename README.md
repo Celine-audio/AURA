@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img alt="AURA's editor on the EQ Curve tab: the current spectrum in teal, the reference spectrum in red, the derived correction curve in purple, the three stage chevrons underneath (Current, Reference, EQ Curve), and Phase, Amount, Smoothing, L/R Link and Running controls along the bottom." src="docs/screenshots/interface.png" width="900">
+  <img alt="AURA learning the current and reference spectra, deriving the correction curve, and sweeping amount and band limits." src="docs/screenshots/interface.gif" width="900">
 </p>
 
 ## How it works
