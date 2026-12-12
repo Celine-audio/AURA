@@ -788,7 +788,7 @@ void PluginEditor::paint (juce::Graphics& g)
 void PluginEditor::paintToolbar (juce::Graphics& g)
 {
     // LEAN's masthead: a rule under the band, whose it is, a hairline, what it is.
-    Ui::drawMasthead (g, (float) getWidth(), (float) toolbarHeight, logo.get());
+    Ui::drawMasthead (g, (float) getWidth(), (float) toolbarHeight, logo.get(), "AURA 2");
 }
 
 void PluginEditor::resized()
