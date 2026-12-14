@@ -25,17 +25,14 @@ namespace
         fade still takes about a second whatever the rate is. */
     const float fadePerTick = std::pow (0.86f, 30.0f / (float) refreshHz);
 
-    // 2:1, and locked there -- see the constrainer in the constructor. The graph wants to be
-    // wide, an axis eight octaves across against a dB axis a fraction of that, and the sheets
-    // under it want their three rows.
-    constexpr float aspectRatio = 2.0f;
+    // Laid out once at 1200 x 600 (2:1) and scaled as a whole, matching PHONICS.
+    constexpr float aspectRatio = (float) PluginEditor::designWidth / (float) PluginEditor::designHeight;
 
-    constexpr int defaultWidth = 1200;
-    constexpr int defaultHeight = (int) (defaultWidth / aspectRatio);
+    constexpr int defaultWidth = PluginEditor::designWidth;
+    constexpr int defaultHeight = PluginEditor::designHeight;
 
-    /** The narrowest the window goes: what leaves the stage rows room for their status line
-        beside MATCH and PROCESSING. */
-    constexpr int minimumWidth = 1000;
+    /** Below this the mono readouts stop being legible. */
+    constexpr int minimumWidth = 800;
 
     constexpr int toolbarHeight = Celine::Theme::toolbarHeight;
 
@@ -129,7 +126,11 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     // rather than put on the desktop, so what shows through the corners is this window.
     tooltips.setOpaque (false);
 
-    addAndMakeVisible (display);
+    canvas.painter = [this] (juce::Graphics& g) { paintCanvas (g); };
+    canvas.setSize (designWidth, designHeight);
+    addAndMakeVisible (canvas);
+
+    canvas.addAndMakeVisible (display);
 
     tabBar.onSelectionChanged = [this] (PhaseTabBar::Stage stage)
     {
@@ -151,7 +152,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
             import->onClick = [this, stage] { chooseFileToImport (stage); };
 
     tabBar.getStartBothButton().onClick = [this] { startOrStopBoth(); };
-    addAndMakeVisible (tabBar);
+    canvas.addAndMakeVisible (tabBar);
 
     // The toolbar, PHONICS's: settings and bypass as two square icon buttons, the output trim
     // before them, and EXPORT IR in words before that.
@@ -169,7 +170,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
                 icon->drawWithin (g, area.withSizeKeepingCentre (17.0f, 17.0f), juce::RectanglePlacement::centred, 1.0f);
         };
         button.setTooltip (button.getName());
-        addAndMakeVisible (button);
+        canvas.addAndMakeVisible (button);
     };
 
     bypassButton.setClickingTogglesState (true);
@@ -186,9 +187,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     exportButton.setWantsKeyboardFocus (false);
     exportButton.setMouseClickGrabsKeyboardFocus (false);
     exportButton.onClick = [this] { showExportPanel(); };
-    addAndMakeVisible (exportButton);
+    canvas.addAndMakeVisible (exportButton);
 
-    addAndMakeVisible (outputFader);
+    canvas.addAndMakeVisible (outputFader);
 
     // PROCESSING: the phase, a row of two segments. The choice parameter's value is its
     // index, so Linear is 0 and Minimum 1.
@@ -197,7 +198,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
                                        "Zero latency, introduces phase shift" });
     phaseSegments.setStyle (false, 8.5f);
     phaseSegments.setTitle ("Phase");
-    addAndMakeVisible (phaseSegments);
+    canvas.addAndMakeVisible (phaseSegments);
 
     if (auto* phase = processorRef.getAPVTS().getParameter (ParamID::phase))
     {
@@ -217,15 +218,16 @@ PluginEditor::PluginEditor (PluginProcessor& p)
             phaseAttachment->setValueAsCompleteGesture ((float) index);
     };
 
-    addAndMakeVisible (windowControl);
+    canvas.addAndMakeVisible (windowControl);
 
     amountBox.setTooltip ("Amount of correction to apply (negative inverts)");
     smoothingBox.setTooltip ("Frequency smoothing width in octaves");
     linkBox.setTooltip ("Stereo link between left and right corrections");
 
     for (auto* box : { &amountBox, &smoothingBox, &linkBox })
-        addAndMakeVisible (box);
+        canvas.addAndMakeVisible (box);
 
+    layOutDesign();
     applyColours();
 
     // The band limits are dragged on the graph rather than dialled in beside it.
@@ -275,17 +277,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
         processorRef.getAPVTS().state.setProperty (viewShiftProperty, shift, nullptr);
     };
 
-    // The second flag is the corner grip. With a fixed ratio below, that is the
-    // only handle that means anything: dragging an edge would have to move the
-    // other dimension with it, which reads as the window fighting the mouse.
     setResizable (true, true);
-
-    // The floor is what leaves the graph readable once the toolbar, the tabs, the
-    // slider rows and the footer have taken their fixed share -- and, since Running's
-    // window joined the bottom band, what leaves Smoothing and L/R Link a track that can
-    // still be dragged beside it. At 780 the band held two settings; with three, each
-    // came out with no track at all.
-    setResizeLimits (minimumWidth, (int) (minimumWidth / aspectRatio), 2400, (int) (2400 / aspectRatio));
+    setResizeLimits (minimumWidth, juce::roundToInt ((float) minimumWidth / aspectRatio),
+                     designWidth * 3, designHeight * 3);
 
     if (auto* constrainer = getConstrainer())
         constrainer->setFixedAspectRatio ((double) aspectRatio);
@@ -630,6 +624,7 @@ void PluginEditor::applyColours()
         if (art != nullptr)
             Celine::Assets::tint (*art, Theme::phInk());
 
+    canvas.repaint();
     repaint();
 }
 
@@ -648,6 +643,7 @@ void PluginEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     // overriding lookAndFeelChanged().
     sendLookAndFeelChange();
 
+    canvas.repaint();
     repaint();
 }
 
@@ -764,6 +760,11 @@ void PluginEditor::chooseFileToImport (PhaseTabBar::Stage stage)
 void PluginEditor::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::phWindow());
+}
+
+void PluginEditor::paintCanvas (juce::Graphics& g)
+{
+    g.fillAll (Theme::phWindow());
     paintToolbar (g);
 
     // The page, a step lighter than the window round it.
@@ -788,28 +789,20 @@ void PluginEditor::paint (juce::Graphics& g)
 void PluginEditor::paintToolbar (juce::Graphics& g)
 {
     // LEAN's masthead: a rule under the band, whose it is, a hairline, what it is.
-    Ui::drawMasthead (g, (float) getWidth(), (float) toolbarHeight, logo.get(), "AURA 2");
+    Ui::drawMasthead (g, (float) designWidth, (float) toolbarHeight, logo.get(), "AURA 2");
 }
 
-void PluginEditor::resized()
+void PluginEditor::layOutDesign()
 {
-    // Remember the size so reopening the editor lands where the user left it.
-    auto& state = processorRef.getAPVTS().state;
-    if (state.isValid())
-    {
-        state.setProperty ("uiWidth", getWidth(), nullptr);
-        state.setProperty ("uiHeight", getHeight(), nullptr);
-    }
-
     // The toolbar, right to left from the edge: settings, bypass, the trim, and EXPORT IR --
     // PHONICS's places and sizes.
-    settingsButton.setBounds (getWidth() - 12 - 33, 6, 33, 33);
+    settingsButton.setBounds (designWidth - 12 - 33, 6, 33, 33);
     bypassButton.setBounds (settingsButton.getX() - 4 - 33, 6, 33, 33);
     outputFader.setBounds (bypassButton.getX() - 16 - Ui::OutputFader::preferredWidth, 10,
                            Ui::OutputFader::preferredWidth, 24);
     exportButton.setBounds (outputFader.getX() - 24 - 104, 9, 104, 27);
 
-    page = getLocalBounds().withTrimmedTop (toolbarHeight).reduced (pageInset);
+    page = juce::Rectangle<int> (0, 0, designWidth, designHeight).withTrimmedTop (toolbarHeight).reduced (pageInset);
     auto area = page.reduced (Ui::Space::outer);
 
     titleRow = area.removeFromTop (Ui::Space::sectionHeader);
@@ -845,4 +838,21 @@ void PluginEditor::resized()
     smoothingBox.setBounds (controlIn (settingsColumns[smoothingColumn]));
     linkBox.setBounds (controlIn (settingsColumns[linkColumn]));
     windowControl.setBounds (controlIn (settingsColumns[runningColumn]));
+}
+
+void PluginEditor::resized()
+{
+    // Remember the size so reopening the editor lands where the user left it.
+    auto& state = processorRef.getAPVTS().state;
+    if (state.isValid() && getWidth() > 0 && getHeight() > 0)
+    {
+        state.setProperty ("uiWidth", getWidth(), nullptr);
+        state.setProperty ("uiHeight", getHeight(), nullptr);
+    }
+
+    const auto scale = juce::jmin ((float) getWidth() / (float) designWidth, (float) getHeight() / (float) designHeight);
+    const auto offsetX = ((float) getWidth() - (float) designWidth * scale) * 0.5f;
+    const auto offsetY = ((float) getHeight() - (float) designHeight * scale) * 0.5f;
+
+    canvas.setTransform (juce::AffineTransform::scale (scale).translated (offsetX, offsetY));
 }

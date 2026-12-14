@@ -234,9 +234,17 @@ TEST_CASE ("The bypass button follows a bypass pressed in the host", "[bypass][u
 
     juce::Button* bypass = nullptr;
 
-    for (auto* child : editor->getChildren())
-        if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getName() == "Bypass")
-            bypass = button;
+    std::function<void (juce::Component&)> search = [&] (juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getName() == "Bypass")
+                bypass = button;
+            else
+                search (*child);
+        }
+    };
+    search (*editor);
 
     REQUIRE (bypass != nullptr);
     REQUIRE_FALSE (bypass->getToggleState());

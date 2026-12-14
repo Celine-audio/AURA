@@ -22,7 +22,17 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    static constexpr int designWidth = 1200, designHeight = 600;
+
 private:
+    struct Canvas : juce::Component
+    {
+        std::function<void (juce::Graphics&)> painter;
+        void paint (juce::Graphics& g) override { if (painter) painter (g); }
+    };
+
+    void layOutDesign();
+    void paintCanvas (juce::Graphics&);
     void timerCallback() override;
     void refreshState();
     void refreshDisplay();
@@ -52,6 +62,9 @@ private:
     // Every control in the window has a tooltip and none of them can show one without
     // this: JUCE needs a window to draw them in, and there is no default.
     juce::TooltipWindow tooltips { this, 600 };
+
+    /** Laid out once at designWidth x designHeight and scaled proportionally with the window. */
+    Canvas canvas;
 
     SpectrumDisplay display;
     PhaseTabBar tabBar;
