@@ -1,18 +1,13 @@
 #pragma once
 
-#include <CelineUI/LookAndFeelBase.h>
+#include <CelineUI/Lean/LookAndFeel.h>
 
 /**
-    This plugin's look.
-
-    Everything it draws, it draws the house way -- so this adds nothing to
-    LookAndFeelBase today and exists to give it somewhere to disagree tomorrow. When the
-    kit moves to its own repository the base goes with it and this file stays here.
+    AURA's look for everything JUCE draws for it -- menus, fields, buttons, scrollbars, tooltips,
+    call-outs -- which is LEAN's (CelineUI/Lean/LookAndFeel.h), unchanged. The kit reaches this
+    class by name for the windows it opens, so anything only AURA were to draw differently would
+    be overridden here.
 */
-class PluginLookAndFeel : public LookAndFeelBase
+class PluginLookAndFeel : public Celine::Lean::LeanLookAndFeel
 {
-public:
-    using LookAndFeelBase::LookAndFeelBase;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginLookAndFeel)
 };

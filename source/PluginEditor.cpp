@@ -25,35 +25,46 @@ namespace
         fade still takes about a second whatever the rate is. */
     const float fadePerTick = std::pow (0.86f, 30.0f / (float) refreshHz);
 
-    // 1:2.25, and locked there — see the constrainer in the constructor. Read as
-    // "one unit tall by two and a quarter across", which is the shape the graph
-    // wants: a frequency axis eight octaves wide against a dB axis a fraction of
-    // that.
-    constexpr float aspectRatio = 2.25f;
+    // Laid out once at 1200 x 600 (2:1) and scaled as a whole, matching PHONICS.
+    constexpr float aspectRatio = (float) PluginEditor::designWidth / (float) PluginEditor::designHeight;
 
-    constexpr int defaultWidth = 1200;
-    constexpr int defaultHeight = (int) (defaultWidth / aspectRatio);
+    constexpr int defaultWidth = PluginEditor::designWidth;
+    constexpr int defaultHeight = PluginEditor::designHeight;
 
-    // Celine's toolbar exactly: a 45px band holding 33px buttons, which leaves six
-    // pixels of air above and below them.
-    constexpr int headerHeight = Celine::Theme::toolbarHeight;
+    /** Below this the mono readouts stop being legible. */
+    constexpr int minimumWidth = 800;
 
-    // Set by what is inside it, not the other way round: a 30px action button, a
-    // title, and the line of status under it, with air enough that the buttons keep
-    // the size they were given. Anything less and the two lines of type start to
-    // crowd the button rather than sit beside it.
-    constexpr int tabRowHeight = 46;
-    constexpr int bottomRowHeight = 30;
-    constexpr int gap = 10;
+    constexpr int toolbarHeight = Celine::Theme::toolbarHeight;
 
-    /** Width of the two faders flanking the graph. Set by their names rather than by
-        their tracks: "amount" in Nico Moji at the size below measures 56px, and the
-        column has to hold it — the wordmark's face is a good deal wider than the one
-        the rest of the window is set in, and at 46px the label came out as "amo...". */
-    constexpr int faderWidth = 64;
+    /** PHONICS's page: 10 px in from the window's edges under the toolbar, its contents
+        Ui::Space::outer in from its own. */
+    constexpr int pageInset = 10;
+
+    /** The settings row under the stages: a caption band over a rule, then a well holding
+        one row of controls -- the old bottom bar's caption-over-control, in PHONICS's dress. */
+    constexpr int captionHeight = Ui::Space::row;
+    constexpr int settingsRowHeight = 28;
+    constexpr int settingsHeight = captionHeight + Ui::Space::cell + settingsRowHeight;
+
+    /** The columns' widths where they are fixed; AMOUNT, SMOOTHING and L/R LINK share the rest. */
+    constexpr int phaseWidth = 200;
+    constexpr int runningWidth = 210;
+    constexpr int settingsGap = Ui::Space::gutter * 2;
+
+    const char* const settingsCaptions[] = { "PHASE", "AMOUNT", "SMOOTHING", "L/R LINK", "RUNNING" };
 
     // juce::String treats a plain char* as Latin-1, so a UTF-8 glyph needs fromUTF8.
     const juce::String ellipsis = juce::String::fromUTF8 ("\xe2\x80\xa6");
+
+    /** How much audio a count of frames is, as "12.4 s". */
+    juce::String describeSeconds (std::int64_t frames, double sampleRate, int fftSize)
+    {
+        if (sampleRate <= 0.0)
+            return juce::String (frames) + " frames";
+
+        const auto seconds = (double) frames * (double) (fftSize / 2) / sampleRate;
+        return (seconds < 10.0 ? juce::String (seconds, 1) : juce::String (juce::roundToInt (seconds))) + " s";
+    }
 
     juce::String describeFrames (std::int64_t frames, double sampleRate, int fftSize)
     {
@@ -99,6 +110,7 @@ namespace
     const juce::Identifier previewProperty { "preview" };
     const juce::Identifier importFolderProperty { "importFolder" };
     const juce::Identifier viewShiftProperty { "viewShift" };
+
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)
@@ -114,8 +126,11 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     // rather than put on the desktop, so what shows through the corners is this window.
     tooltips.setOpaque (false);
 
-    //display.setTooltip ("The signal, the reference and the correction between them. Drag the band edges to choose how much of the spectrum is matched.");
-    addAndMakeVisible (display);
+    canvas.painter = [this] (juce::Graphics& g) { paintCanvas (g); };
+    canvas.setSize (designWidth, designHeight);
+    addAndMakeVisible (canvas);
+
+    canvas.addAndMakeVisible (display);
 
     tabBar.onSelectionChanged = [this] (PhaseTabBar::Stage stage)
     {
@@ -136,56 +151,84 @@ PluginEditor::PluginEditor (PluginProcessor& p)
         if (auto* import = tabBar.getTab (stage).getImportButton())
             import->onClick = [this, stage] { chooseFileToImport (stage); };
 
-    addAndMakeVisible (tabBar);
+    tabBar.getStartBothButton().onClick = [this] { startOrStopBoth(); };
+    canvas.addAndMakeVisible (tabBar);
 
-    exportButton.setTooltip ("Export the correction out as an impulse response.");
-    exportButton.onClick = [this] { showExportPanel(); };
-    addAndMakeVisible (exportButton);
+    // The toolbar, PHONICS's: settings and bypass as two square icon buttons, the output trim
+    // before them, and EXPORT IR in words before that.
+    const auto iconButton = [this] (Ui::PaintedButton& button, std::unique_ptr<juce::Drawable>& icon, bool isBypass)
+    {
+        button.painter = [&icon, isBypass, &button] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
+        {
+            // Running is the ordinary state, so the button looks like its neighbours;
+            // bypassed is the state worth noticing, so that is the one that goes red.
+            const auto on = isBypass && button.getToggleState();
+            g.setColour (Theme::underPointer (on ? Theme::danger() : Theme::phTile(), hovered, down));
+            g.fillRect (area);
 
-    settingsButton.onClick = [this] { showSettingsMenu(); };
-    addAndMakeVisible (settingsButton);
+            if (icon != nullptr)
+                icon->drawWithin (g, area.withSizeKeepingCentre (17.0f, 17.0f), juce::RectanglePlacement::centred, 1.0f);
+        };
+        button.setTooltip (button.getName());
+        canvas.addAndMakeVisible (button);
+    };
 
-    phaseLabel.setFont (Fonts::bold (10.0f));
-    phaseLabel.setColour (juce::Label::textColourId, Theme::textDim());
-    phaseLabel.setJustificationType (juce::Justification::centredRight);
-    phaseLabel.setInterceptsMouseClicks (false, false);
-    addAndMakeVisible (phaseLabel);
-
-    // Item IDs are the choice indices plus one, which is what the attachment expects.
-    phaseBox.setTooltip ("Linear phase adds latency, minimum phase costs none but adds phaseshift.");
-    phaseBox.addItem ("Linear", 1);
-    phaseBox.addItem ("Minimum", 2);
-    addAndMakeVisible (phaseBox);
-
-    phaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
-        processorRef.getAPVTS(), ParamID::phase, phaseBox);
-
-    // Running is the ordinary state, so the button looks like its neighbours;
-    // bypassed is the state worth noticing, so that is the one that goes red.
     bypassButton.setClickingTogglesState (true);
+    iconButton (bypassButton, powerIcon, true);
+    iconButton (settingsButton, gearIcon, false);
+    settingsButton.onClick = [this] { showSettingsMenu(); };
 
-    bypassButton.onStateChange = [this] { refreshBypassLook(); };
-    addAndMakeVisible (bypassButton);
+    // Read back out of the parameter rather than out of the button, so the red fill follows
+    // automation as well as clicks.
+    bypassAttachment = std::make_unique<juce::ButtonParameterAttachment> (
+        *processorRef.getAPVTS().getParameter (ParamID::bypass), bypassButton);
 
+    exportButton.setTooltip ("Export correction as an impulse response");
+    exportButton.setWantsKeyboardFocus (false);
+    exportButton.setMouseClickGrabsKeyboardFocus (false);
+    exportButton.onClick = [this] { showExportPanel(); };
+    canvas.addAndMakeVisible (exportButton);
+
+    canvas.addAndMakeVisible (outputFader);
+
+    // PROCESSING: the phase, a row of two segments. The choice parameter's value is its
+    // index, so Linear is 0 and Minimum 1.
+    phaseSegments.setOptions ({ "LINEAR", "MINIMUM" });
+    phaseSegments.setOptionTooltips ({ "Preserves phase alignment, adds latency",
+                                       "Zero latency, introduces phase shift" });
+    phaseSegments.setStyle (false, 8.5f);
+    phaseSegments.setTitle ("Phase");
+    canvas.addAndMakeVisible (phaseSegments);
+
+    if (auto* phase = processorRef.getAPVTS().getParameter (ParamID::phase))
+    {
+        // Called on the message thread whatever moved the parameter, automation included.
+        phaseAttachment = std::make_unique<juce::ParameterAttachment> (*phase, [this] (float index)
+        {
+            linearPhase = index < 0.5f;
+            phaseSegments.setSelected (linearPhase ? 0 : 1);
+        }, nullptr);
+
+        phaseAttachment->sendInitialUpdate();
+    }
+
+    phaseSegments.onSelect = [this] (int index)
+    {
+        if (phaseAttachment != nullptr)
+            phaseAttachment->setValueAsCompleteGesture ((float) index);
+    };
+
+    canvas.addAndMakeVisible (windowControl);
+
+    amountBox.setTooltip ("Amount of correction to apply (negative inverts)");
+    smoothingBox.setTooltip ("Frequency smoothing width in octaves");
+    linkBox.setTooltip ("Stereo link between left and right corrections");
+
+    for (auto* box : { &amountBox, &smoothingBox, &linkBox })
+        canvas.addAndMakeVisible (box);
+
+    layOutDesign();
     applyColours();
-
-    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        processorRef.getAPVTS(), ParamID::bypass, bypassButton);
-
-    refreshBypassLook();
-
-    amountFader.getSlider().setTooltip ("How much of the measured difference to apply.");
-    addAndMakeVisible (amountFader);
-
-    outputFader.getSlider().setTooltip ("Output gain.");
-    addAndMakeVisible (outputFader);
-
-    smoothingRow.getSlider().setTooltip ("How finely the two curves are matched.");
-
-    linkRow.getSlider().setTooltip ("How independent the correction is for L and R channels.");
-
-    for (auto* row : { &smoothingRow, &linkRow })
-        addAndMakeVisible (row);
 
     // The band limits are dragged on the graph rather than dialled in beside it.
     display.onBandDragged = [this] (SpectrumDisplay::BandEdge edge, float hz) { setBand (edge, hz); };
@@ -234,14 +277,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
         processorRef.getAPVTS().state.setProperty (viewShiftProperty, shift, nullptr);
     };
 
-    // The second flag is the corner grip. With a fixed ratio below, that is the
-    // only handle that means anything: dragging an edge would have to move the
-    // other dimension with it, which reads as the window fighting the mouse.
     setResizable (true, true);
-
-    // The floor is what leaves the graph readable once the toolbar, the tabs, the
-    // slider rows and the footer have taken their fixed share.
-    setResizeLimits (780, (int) (780 / aspectRatio), 2400, (int) (2400 / aspectRatio));
+    setResizeLimits (minimumWidth, juce::roundToInt ((float) minimumWidth / aspectRatio),
+                     designWidth * 3, designHeight * 3);
 
     if (auto* constrainer = getConstrainer())
         constrainer->setFixedAspectRatio ((double) aspectRatio);
@@ -276,6 +314,32 @@ void PluginEditor::toggleLearn (PhaseTabBar::Stage stage)
     // screen rather than leaving the user watching a curve that no longer exists.
     if (! wasCapturing)
         tabBar.setSelected (stage);
+
+    refreshState();
+}
+
+void PluginEditor::startOrStopBoth()
+{
+    // Both learning: stop both. Otherwise start both -- and start both *fresh*, the one
+    // already running included, so the two takes begin on the same block and cover the
+    // same stretch of music. That is the whole reason to start them together.
+    const auto both = processorRef.isSourceCapturing() && processorRef.isReferenceCapturing();
+
+    if (both)
+    {
+        processorRef.setSourceCapturing (false);
+        processorRef.setReferenceCapturing (false);
+    }
+    else
+    {
+        for (auto side : { PluginProcessor::Side::source, PluginProcessor::Side::reference })
+        {
+            processorRef.setCapturing (side, false);
+            processorRef.setCapturing (side, true);
+        }
+
+        tabBar.setSelected (PhaseTabBar::current);
+    }
 
     refreshState();
 }
@@ -318,6 +382,9 @@ void PluginEditor::timerCallback()
     }
 
     refreshState();
+
+    // The first-run question and the update notice, once the window is on screen.
+    updates.poll();
 }
 
 void PluginEditor::refreshState()
@@ -330,15 +397,30 @@ void PluginEditor::refreshState()
 
     // A stage that already holds a take says how much it learned -- or, for one taken
     // from a file, which file; an empty one says what to do about it.
+    const auto running = processorRef.isRunning();
+
     auto learnStatus = [&] (PluginProcessor::Side side, bool capturing, std::int64_t frames,
                             const juce::String& what)
     {
+        // Said the way the stage row says everything: a word, a middle dot, a figure.
+        const juce::String dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+
         if (processorRef.isImportingTake (side))
             return "Reading file" + ellipsis;
 
+        // Running, a take is the window rather than everything learned, so that is what
+        // it reports -- and it stops growing once the window is full, which is how you
+        // can tell it is rolling rather than stuck.
+        if (capturing && running)
+        {
+            const auto windowed = processorRef.getWindowedFrameCount (side);
+            return windowed > 0 ? "Running" + dot + "last " + describeSeconds (windowed, sampleRate, fftSize)
+                                : juce::String ("Running");
+        }
+
         if (capturing)
-            return frames > 0 ? "Learning" + ellipsis + "  " + describeFrames (frames, sampleRate, fftSize)
-                              : "Learning" + ellipsis;
+            return frames > 0 ? "Learning" + dot + describeSeconds (frames, sampleRate, fftSize)
+                              : juce::String ("Learning");
 
         if (const auto file = processorRef.getImportedTakeName (side); file.isNotEmpty())
             return file;
@@ -356,6 +438,9 @@ void PluginEditor::refreshState()
 
     const auto sourceCapturing = processorRef.isSourceCapturing();
     const auto referenceCapturing = processorRef.isReferenceCapturing();
+
+    // Start both's two lights, and whether it reads Start or Stop.
+    tabBar.setLearning (sourceCapturing, referenceCapturing);
 
     using Side = PluginProcessor::Side;
 
@@ -385,18 +470,24 @@ void PluginEditor::refreshState()
     // which is what starting a Learn does immediately. Saying so is the point: the
     // filter you are hearing is not the one the captures now describe, and nothing else
     // on screen would tell you.
-    const auto stale = processorRef.isMatchStale();
+    //
+    // Except while Running, where a match is out of date for a quarter of a second at a
+    // time by design and brings itself up to date without being asked.
+    const auto following = running && matched;
+    const auto stale = processorRef.isMatchStale() && ! following;
 
     auto& curveTab = tabBar.getTab (PhaseTabBar::eqCurve);
     const auto canMatch = processorRef.canMatch();
 
-    curveTab.setStatus (stale    ? "Match out of date"
-                      : matched  ? "Match active"
-                      : canMatch ? "Ready to match"
-                                 : "Not matched",
+    curveTab.setStatus (following ? "Match running"
+                      : stale     ? "Match out of date"
+                      : matched   ? "Match active"
+                      : canMatch  ? "Ready to match"
+                                  : "Not matched",
                         matched);
     curveTab.setActionActive (matched);
     curveTab.setActionAttention (stale);
+
     curveTab.getActionButton().setEnabled (canMatch);
 
     refreshDisplay();
@@ -488,11 +579,14 @@ void PluginEditor::refreshDisplay()
 
     // With both takes in and Preview off there is a curve to build and nothing on screen
     // to say so, so the empty state says it instead.
-    const auto emptyState = ! needsMatch           ? juce::String()
-                          : processorRef.canMatch() ? juce::String ("Press Match to apply the correction")
-                                                    : juce::String ("Record a current and reference signal, then press Match");
-
-    display.setOverlayMessage (bypassed ? juce::String ("Bypassed") : emptyState);
+    if (bypassed)
+        display.setOverlay ("Bypassed", juce::String::fromUTF8 ("The signal passes untouched \xc2\xb7 the match keeps running"), true);
+    else if (! needsMatch)
+        display.setOverlay ({}, {}, false);
+    else if (processorRef.canMatch())
+        display.setOverlay ("Ready to match", "Press Match to apply the correction", false);
+    else
+        display.setOverlay ("No EQ curve", "Learn a current and a reference signal first", false);
 
     display.repaint();
 }
@@ -518,28 +612,20 @@ void PluginEditor::beginBandGesture (SpectrumDisplay::BandEdge edge, bool starti
 
 void PluginEditor::applyColours()
 {
-    // The bottom band's own controls, which take their colours rather than reading them.
-    // This used to run once at construction, so a theme change reached everything in the
-    // window except the three things standing on the light panel.
-    applyPanelColours();
-
-    // Explicitly chosen, so explicitly handed back: an override set once is a snapshot
-    // like any other, and this one is the whole of what "bypassed" looks like.
-    bypassButton.setActiveColour (Theme::danger());
-
     // Re-read from the binary and tinted here rather than in the constructor. Tinting
-    // writes the colour into the drawable, so a second pass would be colouring the
-    // result of the first rather than the artwork -- which is how a mark ends up stuck
-    // on whatever colour the theme happened to be when the window opened.
+    // writes the colour into the drawable, so a second pass would be colouring the result
+    // of the first rather than the artwork -- which is how a mark ends up stuck on whatever
+    // colour the theme happened to be when the window opened.
     logo = Celine::Assets::drawable ("logo.svg");
+    powerIcon = Celine::Assets::drawable ("power-off-solid-full.svg");
+    gearIcon = Celine::Assets::drawable ("gear-solid-full.svg");
 
-    if (logo != nullptr)
-        Celine::Assets::tint (*logo, Theme::headerText());
+    for (auto* art : { logo.get(), powerIcon.get(), gearIcon.get() })
+        if (art != nullptr)
+            Celine::Assets::tint (*art, Theme::phInk());
 
-    wordmark = Celine::Assets::drawable (ProductInfo::wordmarkAsset, Celine::Assets::IfMissing::returnNull);
-
-    if (wordmark != nullptr)
-        Celine::Assets::tint (*wordmark, Theme::headerText());
+    canvas.repaint();
+    repaint();
 }
 
 void PluginEditor::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -557,43 +643,23 @@ void PluginEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     // overriding lookAndFeelChanged().
     sendLookAndFeelChange();
 
+    canvas.repaint();
     repaint();
-}
-
-void PluginEditor::applyPanelColours()
-{
-    // The bottom band is the design's near-white panel. Everything standing on it
-    // has to flip: light-on-dark is the rest of the window's rule, and it is
-    // invisible here.
-    phaseLabel.setColour (juce::Label::textColourId, Theme::textOnPanel());
-
-    // Accent-filled, which is what Celine's pickers wear on the light panel — the
-    // one thing you have chosen, said in the one colour that means "chosen".
-    phaseBox.setColour (juce::ComboBox::backgroundColourId, Theme::correction());
-    phaseBox.setColour (juce::ComboBox::textColourId, Theme::textOnPanel());
-    phaseBox.setColour (juce::ComboBox::arrowColourId, Theme::textOnPanel());
-    phaseBox.setColour (juce::ComboBox::outlineColourId, Theme::textOnPanel().withAlpha (0.35f));
-
-    exportButton.setColour (juce::TextButton::buttonColourId, Theme::correction());
-    exportButton.setColour (juce::TextButton::textColourOffId, Theme::textOnPanel());
-    exportButton.setColour (juce::TextButton::textColourOnId, Theme::textOnPanel());
-}
-
-void PluginEditor::refreshBypassLook()
-{
-    bypassButton.setActive (bypassButton.getToggleState());
 }
 
 void PluginEditor::showSettingsMenu()
 {
     juce::PopupMenu menu;
 
+    // Whether to look for a newer version once each time the plugin starts.
+    menu.addItem (updates.menuItem());
+
     juce::PopupMenu::Item theme ("Theme" + ellipsis);
-    theme.setAction ([this] { showThemeWindow (this); });
+    theme.setAction ([this] { Ui::showThemeWindow (this); });
     menu.addItem (theme);
 
     juce::PopupMenu::Item about ("About " + juce::String (JucePlugin_Name) + ellipsis);
-    about.setAction ([this] { showAboutWindow (this); });
+    about.setAction ([this] { Ui::showAboutWindow (this); });
     menu.addItem (about);
 
     // A menu has no parent to inherit a look and feel from.
@@ -601,9 +667,10 @@ void PluginEditor::showSettingsMenu()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton));
 }
 
+//==============================================================================
 void PluginEditor::showExportPanel()
 {
-    const auto linearPhase = processorRef.getAPVTS().getRawParameterValue (ParamID::phase)->load() < 0.5f;
+    // The export panel starts on the phase the plugin is running.
     auto panel = std::make_unique<ExportPanel> (linearPhase);
     panel->onExport = [this] (IrExport::Options options) { chooseFileAndExport (options); };
 
@@ -635,16 +702,7 @@ void PluginEditor::chooseFileAndExport (IrExport::Options options)
         // Only the failure is worth interrupting for: a successful write is
         // confirmed by the file being where the chooser put it.
         if (result.failed())
-        {
-            juce::NativeMessageBox::showAsync (
-                juce::MessageBoxOptions()
-                    .withIconType (juce::MessageBoxIconType::WarningIcon)
-                    .withTitle ("Export failed")
-                    .withMessage (result.getErrorMessage())
-                    .withButton ("OK")
-                    .withAssociatedComponent (this),
-                nullptr);
-        }
+            Ui::showPrompt (this, "Export IR", "Export failed", result.getErrorMessage(), { "OK" });
 
         refreshState();
     });
@@ -689,16 +747,8 @@ void PluginEditor::chooseFileToImport (PhaseTabBar::Stage stage)
             // Like an export, only the failure is worth interrupting for: success shows
             // as the file's name on the tab and its spectrum on the graph.
             if (result.failed())
-            {
-                juce::NativeMessageBox::showAsync (
-                    juce::MessageBoxOptions()
-                        .withIconType (juce::MessageBoxIconType::WarningIcon)
-                        .withTitle ("Could not load the file")
-                        .withMessage (result.getErrorMessage())
-                        .withButton ("OK")
-                        .withAssociatedComponent (safe.getComponent()),
-                    nullptr);
-            }
+                Ui::showPrompt (safe.getComponent(), "Learn from a file", "Could not load the file",
+                                result.getErrorMessage(), { "OK" });
 
             safe->refreshState();
         });
@@ -709,161 +759,100 @@ void PluginEditor::chooseFileToImport (PhaseTabBar::Stage stage)
 
 void PluginEditor::paint (juce::Graphics& g)
 {
-    // The surround is the darkest thing here, so the three panels standing on it —
-    // the two faders and the graph — read as openings rather than as boxes.
-    g.fillAll (Theme::consoleBackground());
+    g.fillAll (Theme::phWindow());
+}
 
-    g.setColour (Theme::headerBackground());
-    g.fillRect (toolbarBand);
+void PluginEditor::paintCanvas (juce::Graphics& g)
+{
+    g.fillAll (Theme::phWindow());
+    paintToolbar (g);
 
-    // The faders stand on the surround itself rather than on a ground of their own.
-    // Only the graph is a panel, which is the point: it is the one thing here you
-    // look *into*, and giving its neighbours the same treatment flattened that.
+    // The page, a step lighter than the window round it.
+    g.setColour (Theme::phPage());
+    g.fillRect (page);
 
-    // The light panel, which is the design's other half: everything on it is drawn
-    // in dark ink — see applyPanelColours.
-    if (! bottomBand.isEmpty())
+    // The section's title, in PHONICS's section-title face.
+    Ui::textOnCaps (g, "SPECTRUM", titleRow.toFloat(), Ui::spaced (Ui::heavy (11.0f), 2.0f), Theme::phInk());
+
+    // The settings row: each column's caption over its rule, and the well its control sits in.
+    for (size_t i = 0; i < settingsColumns.size(); ++i)
     {
-        // No border: against the dark window a white panel is already the strongest
-        // edge in the picture, and a line around it only fought with its own contrast.
-        g.setColour (Theme::panel());
-        g.fillRoundedRectangle (bottomBand.toFloat(), Theme::cornerRadius);
+        auto column = settingsColumns[i];
+        Ui::Sheet::drawHeading (g, column.removeFromTop (captionHeight).toFloat(), settingsCaptions[i]);
+        column.removeFromTop (Ui::Space::cell);
+
+        g.setColour (Theme::phWell());
+        g.fillRect (column);
+    }
+}
+
+void PluginEditor::paintToolbar (juce::Graphics& g)
+{
+    // LEAN's masthead: a rule under the band, whose it is, a hairline, what it is.
+    Ui::drawMasthead (g, (float) designWidth, (float) toolbarHeight, logo.get(), "AURA 2");
+}
+
+void PluginEditor::layOutDesign()
+{
+    // The toolbar, right to left from the edge: settings, bypass, the trim, and EXPORT IR --
+    // PHONICS's places and sizes.
+    settingsButton.setBounds (designWidth - 12 - 33, 6, 33, 33);
+    bypassButton.setBounds (settingsButton.getX() - 4 - 33, 6, 33, 33);
+    outputFader.setBounds (bypassButton.getX() - 16 - Ui::OutputFader::preferredWidth, 10,
+                           Ui::OutputFader::preferredWidth, 24);
+    exportButton.setBounds (outputFader.getX() - 24 - 104, 9, 104, 27);
+
+    page = juce::Rectangle<int> (0, 0, designWidth, designHeight).withTrimmedTop (toolbarHeight).reduced (pageInset);
+    auto area = page.reduced (Ui::Space::outer);
+
+    titleRow = area.removeFromTop (Ui::Space::sectionHeader);
+    area.removeFromTop (Ui::Space::gutter);
+
+    // Along the foot, bottom up: the settings row, then the stages' chevrons under the graph --
+    // Current > Reference > EQ Curve, the order you work in.
+    auto settings = area.removeFromBottom (settingsHeight);
+    area.removeFromBottom (Ui::Space::gutter * 2);
+    tabBar.setBounds (area.removeFromBottom (PhaseTabBar::preferredHeight));
+    area.removeFromBottom (Ui::Space::gutter);
+    display.setBounds (area);
+
+    const auto shared = (settings.getWidth() - phaseWidth - runningWidth - settingsGap * (numSettingsColumns - 1)) / 3;
+    const int widths[] = { phaseWidth, shared, shared, shared, runningWidth };
+
+    for (size_t i = 0; i < settingsColumns.size(); ++i)
+    {
+        settingsColumns[i] = i + 1 == settingsColumns.size() ? settings : settings.removeFromLeft (widths[i]);
+        settings.removeFromLeft (settingsGap);
     }
 
-    // The house mark first, drawn off its ink rather than its viewBox: the wordmark
-    // is not centred in its own box, so placing it by the box sits it visibly high.
-    if (logo != nullptr && ! logoBounds.isEmpty())
-        logo->drawWithin (g, logoBounds.toFloat(), juce::RectanglePlacement::centred, 1.0f);
+    // A control fills its column's well, a cell in from each edge, a row tall.
+    const auto controlIn = [] (juce::Rectangle<int> column)
+    {
+        return column.withTrimmedTop (captionHeight + Ui::Space::cell)
+                     .reduced (Ui::Space::cell)
+                     .withSizeKeepingCentre (column.getWidth() - 2 * Ui::Space::cell, Ui::Space::row - 2);
+    };
 
-    // Then the product's name, as artwork rather than as type. Set as text it could
-    // only ever be as centred as the font's metrics allowed: "aura" in Nico Moji is
-    // all x-height, with no ascender and no descender, so it fills a little under
-    // half its line box and neither drawText nor GlyphArrangement::getBoundingBox —
-    // both of which work from ascent and descent — puts it where the eye wants it.
-    // Drawn from the SVG, it is placed off its own ink by exactly the call that
-    // places the mark beside it, and the two cannot disagree.
-    // Centred on its letters rather than on its box. A wordmark with descenders in it
-    // has a bounding box reaching below the line the word stands on, so centring the
-    // box sits the word visibly high against the house mark beside it.
-    if (wordmark != nullptr && ! wordmarkBounds.isEmpty())
-        Celine::Assets::drawWordmark (g, *wordmark, wordmarkBounds.toFloat());
-
+    phaseSegments.setBounds (controlIn (settingsColumns[phaseColumn]));
+    amountBox.setBounds (controlIn (settingsColumns[amountColumn]));
+    smoothingBox.setBounds (controlIn (settingsColumns[smoothingColumn]));
+    linkBox.setBounds (controlIn (settingsColumns[linkColumn]));
+    windowControl.setBounds (controlIn (settingsColumns[runningColumn]));
 }
 
 void PluginEditor::resized()
 {
     // Remember the size so reopening the editor lands where the user left it.
     auto& state = processorRef.getAPVTS().state;
-    if (state.isValid())
+    if (state.isValid() && getWidth() > 0 && getHeight() > 0)
     {
         state.setProperty ("uiWidth", getWidth(), nullptr);
         state.setProperty ("uiHeight", getHeight(), nullptr);
     }
 
-    auto area = getLocalBounds();
-    toolbarBand = area.removeFromTop (headerHeight);
+    const auto scale = juce::jmin ((float) getWidth() / (float) designWidth, (float) getHeight() / (float) designHeight);
+    const auto offsetX = ((float) getWidth() - (float) designWidth * scale) * 0.5f;
+    const auto offsetY = ((float) getHeight() - (float) designHeight * scale) * 0.5f;
 
-    {
-        auto header = toolbarBand.reduced (gap + 2, 0);
-
-        constexpr auto size = Theme::buttonSize;
-        constexpr auto pitch = Theme::buttonGap;
-
-        // The house mark leads, off its own aspect so it is never squashed, with the
-        // product's name beside it: whose it is, then what it is.
-        if (logo != nullptr)
-        {
-            const auto ink = logo->getDrawableBounds();
-            const auto aspect = ink.getHeight() > 0.0f ? ink.getWidth() / ink.getHeight() : 1.0f;
-            constexpr int logoHeight = 20;
-            const auto logoWidth = juce::roundToInt (logoHeight * aspect);
-
-            logoBounds = header.removeFromLeft (logoWidth).withSizeKeepingCentre (logoWidth, logoHeight);
-            header.removeFromLeft (14);
-        }
-
-        // Fitted to its aspect rather than given the rest of the strip: drawWithin
-        // centres the artwork's ink in whatever box it is handed, so a box that is
-        // exactly the ink's shape and centred on the band is ink centred on the band.
-        // 14 against the mark's 20 is the pairing that reads as its equal — this is
-        // a lowercase word, and matching its height to a capital would tower.
-        if (wordmark != nullptr)
-        {
-            const auto ink = wordmark->getDrawableBounds();
-            const auto aspect = ink.getHeight() > 0.0f ? ink.getWidth() / ink.getHeight() : 1.0f;
-            // Sized by the letters rather than by the ink box: see
-            // Assets::xHeightFraction. A word with an ascender or a descender needs a
-            // taller box to put the same sized letters in it.
-            const auto wordmarkHeight =
-                juce::roundToInt (14.0f / Celine::Assets::xHeightFraction (*wordmark));
-            const auto wordmarkWidth = juce::roundToInt ((float) wordmarkHeight * aspect);
-
-            wordmarkBounds = header.removeFromLeft (wordmarkWidth)
-                                   .withSizeKeepingCentre (wordmarkWidth, wordmarkHeight);
-        }
-
-        const auto square = [&header] (juce::Component& c)
-        {
-            c.setBounds (header.removeFromRight (size).withSizeKeepingCentre (size, size));
-            header.removeFromRight (pitch);
-        };
-
-        // Phase and Export have moved to the bottom row; what is left up here is the
-        // pair that act on the plugin as a whole, and the mark.
-        square (settingsButton);
-        square (bypassButton);
-    }
-
-    area = area.reduced (gap, 0);
-    area.removeFromTop (gap);
-
-    // No status row: everything it used to say is on the tabs, which say it where
-    // you are already looking.
-    area.removeFromBottom (gap);
-
-    // The bottom line: how the curve is realised on the left, what shapes it in the
-    // middle, and the one thing that writes a file on the right.
-    {
-        bottomBand = area.removeFromBottom (bottomRowHeight + gap);
-        auto row = bottomBand.reduced (gap, gap / 2);
-
-        phaseLabel.setBounds (row.removeFromLeft (46));
-        row.removeFromLeft (6);
-        phaseBox.setBounds (row.removeFromLeft (108));
-
-        exportButton.setBounds (row.removeFromRight (108));
-
-        // Both settings side by side in what is left: two of them do not make a
-        // list, and stacking them pushed the graph up for no reason.
-        row.reduce (gap * 2, 0);
-        const auto half = row.getWidth() / 2;
-
-        smoothingRow.setBounds (row.removeFromLeft (half).withTrimmedRight (gap * 2));
-        linkRow.setBounds (row);
-    }
-
-    area.removeFromBottom (gap);
-
-    // In goes on the left, out on the right, with the picture between them. Their
-    // columns are taken before the tab row is, so the two run the whole height of
-    // this part of the window — the graph's top edge down to the bottom of the tabs
-    // — rather than stopping where the graph does. The travel is as long as the
-    // window can give it, and the readout at the foot of each lands on the tab row's
-    // own baseline instead of floating in the gap above it.
-    amountPanel = area.removeFromLeft (faderWidth);
-    amountFader.setBounds (amountPanel);
-    area.removeFromLeft (gap);
-
-    outputPanel = area.removeFromRight (faderWidth);
-    outputFader.setBounds (outputPanel);
-    area.removeFromRight (gap);
-
-    // The stages span the graph, not the window: they are three views of what is
-    // drawn above them, so running past its edges would say they were something
-    // wider than that. Taking them out of the already-narrowed area is what makes
-    // that true, rather than a width copied across afterwards.
-    tabBar.setBounds (area.removeFromBottom (tabRowHeight));
-
-    area.removeFromBottom (gap);
-    display.setBounds (area);
+    canvas.setTransform (juce::AffineTransform::scale (scale).translated (offsetX, offsetY));
 }

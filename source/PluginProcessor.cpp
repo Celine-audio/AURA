@@ -59,8 +59,12 @@ PluginProcessor::PluginProcessor()
 
     engine.onLatencyChanged = [this] (int samples) { setLatencySamples (samples); };
     engine.setSettings (currentSettings());
+    pushRunning();
 
     for (auto* id : ParamID::filterShaping)
+        apvts.addParameterListener (id, this);
+
+    for (auto* id : ParamID::runningControls)
         apvts.addParameterListener (id, this);
 
     startTimer (settingsPollMs);
@@ -69,10 +73,15 @@ PluginProcessor::PluginProcessor()
 PluginProcessor::~PluginProcessor()
 {
     // First, so a file being read stops at its next block instead of holding up the
-    // pool's destructor for the rest of the song.
+    // pool's destructor for the rest of the song. Join the pool explicitly before any
+    // member is torn down.
     stopImporting.store (true);
+    importPool.removeAllJobs (true, 5000);
 
     for (auto* id : ParamID::filterShaping)
+        apvts.removeParameterListener (id, this);
+
+    for (auto* id : ParamID::runningControls)
         apvts.removeParameterListener (id, this);
 
     // It can be mid-flight when a host closes the plugin, and it calls back into
@@ -98,8 +107,27 @@ MatchEngine::Settings PluginProcessor::currentSettings() const
     return settings;
 }
 
-void PluginProcessor::parameterChanged (const juce::String&, float)
+void PluginProcessor::pushRunning()
 {
+    engine.setRunning (apvts.getRawParameterValue (ParamID::running)->load() > 0.5f,
+                       (double) apvts.getRawParameterValue (ParamID::window)->load());
+}
+
+void PluginProcessor::parameterChanged (const juce::String& parameterID, float)
+{
+    // The same rule for Running and its window, by a path of their own: they change what
+    // a take is, not the curve's shape, and pushing the settings for them would rebuild
+    // a filter nothing has changed.
+    if (parameterID == ParamID::running || parameterID == ParamID::window)
+    {
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            pushRunning();
+        else
+            runningDirty.store (true);
+
+        return;
+    }
+
     // Called on whichever thread moved the parameter, and which one that is decides
     // what may be done about it.
     //
@@ -127,6 +155,14 @@ void PluginProcessor::timerCallback()
     // pushed has to leave the flag set for the next tick rather than be swallowed.
     if (settingsDirty.exchange (false))
         engine.setSettings (currentSettings());
+
+    if (runningDirty.exchange (false))
+        pushRunning();
+
+    // Here rather than in the editor, so a running match keeps following with the
+    // window closed -- which is most of the time it spends running. The engine throttles
+    // it, and it returns at once unless Running is on with a match out of date.
+    engine.updateRunningMatch();
 }
 
 void PluginProcessor::setCapturing (Side side, bool shouldCapture)
@@ -136,9 +172,7 @@ void PluginProcessor::setCapturing (Side side, bool shouldCapture)
     if (shouldCapture)
     {
         ++importTickets[(size_t) side];
-
-        if (importingSide == side)
-            importingSide.reset();
+        importing[(size_t) side] = false;
     }
 
     engine.setCapturing (side, shouldCapture);
@@ -152,7 +186,7 @@ void PluginProcessor::importTakeFromFile (Side side, const juce::File& file,
     engine.setCapturing (side, false);
 
     const auto ticket = ++importTickets[(size_t) side];
-    importingSide = side;
+    importing[(size_t) side] = true;
 
     importPool.addJob ([this, weak = juce::WeakReference<PluginProcessor> (this), side, ticket, file,
                         callback = std::move (onFinished)]
@@ -177,7 +211,7 @@ void PluginProcessor::finishImport (Side side, std::uint32_t ticket, const juce:
     if (ticket != importTickets[(size_t) side])
         return;
 
-    importingSide.reset();
+    importing[(size_t) side] = false;
 
     if (result.succeeded())
         engine.importTake (side, std::move (result.magnitudes), result.sampleRate, name);
@@ -333,6 +367,9 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     auto mainOutput = getBusBuffer (buffer, false, 0);
     const auto numSamples = buffer.getNumSamples();
 
+    if (numSamples <= 0)
+        return;
+
     // Clear any output channels that have no matching input.
     for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
         buffer.clear (i, 0, numSamples);
@@ -374,6 +411,9 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     // more than it promised. A buffer referring to the block's own channels allocates
     // nothing, so this costs only the loop.
     const auto pieceSize = bypassFade.getMaxBlockSize();
+
+    if (pieceSize <= 0)
+        return;
 
     for (int start = 0; start < numSamples; start += pieceSize)
     {
@@ -429,6 +469,10 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
         return;
 
     const auto xml = state.createXml();
+
+    if (xml == nullptr)
+        return;
+
     engine.saveTo (*xml->createNewChildElement ("MatchState"));
     copyXmlToBinary (*xml, destData);
 }
@@ -453,6 +497,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
     engine.setSettings (currentSettings());
+    pushRunning();
 
     if (match != nullptr)
         engine.restoreFrom (*match);

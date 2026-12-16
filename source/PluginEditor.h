@@ -1,16 +1,13 @@
 #pragma once
 
 #include "PluginProcessor.h"
-#include <CelineUI/AboutPanel.h>
-#include <CelineUI/ThemePanel.h>
 #include "ui/ExportPanel.h"
 #include "ui/PluginLookAndFeel.h"
+#include "ui/Lean.h"
 #include <CelineUI/Theme.h>
-#include <CelineUI/ParameterControl.h>
-#include "ui/SliderRowControl.h"
 #include "ui/PhaseTabs.h"
-#include <CelineUI/IconButton.h>
 #include "ui/SpectrumDisplay.h"
+#include "ui/WindowStepper.h"
 
 //==============================================================================
 class PluginEditor : public juce::AudioProcessorEditor,
@@ -25,7 +22,17 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    static constexpr int designWidth = 1200, designHeight = 600;
+
 private:
+    struct Canvas : juce::Component
+    {
+        std::function<void (juce::Graphics&)> painter;
+        void paint (juce::Graphics& g) override { if (painter) painter (g); }
+    };
+
+    void layOutDesign();
+    void paintCanvas (juce::Graphics&);
     void timerCallback() override;
     void refreshState();
     void refreshDisplay();
@@ -37,6 +44,10 @@ private:
 
     // The licence notice, which inside a host is the only route to it.
     void showSettingsMenu();
+
+    /** The update check's questions (LEAN's): asked from the timer once the window is on
+        screen, one at a time, and gone with the window. */
+    Celine::UpdatePrompts updates { *this, Ui::skin };
 
     void showExportPanel();
     void chooseFileAndExport (IrExport::Options options);
@@ -52,21 +63,20 @@ private:
     // this: JUCE needs a window to draw them in, and there is no default.
     juce::TooltipWindow tooltips { this, 600 };
 
+    /** Laid out once at designWidth x designHeight and scaled proportionally with the window. */
+    Canvas canvas;
+
     SpectrumDisplay display;
     PhaseTabBar tabBar;
 
-    // Icons rather than words, the way Celine's toolbar is built: three square
-    // buttons on a pitch of Theme::buttonSize, with the artwork recoloured to the
-    // palette rather than drawn in whatever colours the file carries.
-    // A word rather than a glyph: "what does the floppy disk do" is a question a
-    // toolbar should not be asking, and this is the only button here that writes a
-    // file. Bypass and settings keep their icons, which are unambiguous.
+    // The toolbar, PHONICS's: EXPORT IR in words, the output trim, and two square icon
+    // buttons -- bypass, which fills with the danger red while bypassed, and settings.
     juce::TextButton exportButton { "EXPORT IR" };
-    Celine::IconButton bypassButton { "Bypass", "power-off-solid-full.svg" };
-    Celine::IconButton settingsButton { "Settings", "gear-solid-full.svg" };
+    Ui::OutputFader outputFader { processorRef.getAPVTS(), ParamID::outputGain };
+    Ui::PaintedButton bypassButton { "Bypass" }, settingsButton { "Settings" };
+    std::unique_ptr<juce::ButtonParameterAttachment> bypassAttachment;
+    std::unique_ptr<juce::Drawable> logo, powerIcon, gearIcon;
 
-    // The house mark, top right, tinted to the text colour. Celine draws it the
-    // same way and off the same file.
     // Fade state for one of the two moving traces: the last frame count seen from its
     // analyzer, how many ticks have passed without that changing, and how far the trace
     // has decayed once the wait ran out.
@@ -79,53 +89,43 @@ private:
 
     TraceFade currentFade, referenceFade;
 
-    std::unique_ptr<juce::Drawable> logo;
-    std::unique_ptr<juce::Drawable> wordmark;
-    juce::Rectangle<int> logoBounds, wordmarkBounds;
+    // Laid out in resized() and painted in paint(), because they sit behind the children
+    // rather than being children: the page, its title row, and the settings row's columns --
+    // each a caption over a rule, and a well under its control.
+    enum SettingsColumn { phaseColumn, amountColumn, smoothingColumn, linkColumn, runningColumn, numSettingsColumns };
+    juce::Rectangle<int> page, titleRow;
+    std::array<juce::Rectangle<int>, numSettingsColumns> settingsColumns;
 
-    // Painted bands, laid out in resized() and filled in paint() because they sit
-    // behind child components rather than being components themselves.
-    juce::Rectangle<int> toolbarBand, amountPanel, outputPanel, bottomBand;
+    /** The toolbar, PHONICS's: the house mark, a hairline, the product's name. */
+    void paintToolbar (juce::Graphics&);
 
-    // The bottom band is the design's light panel, so everything standing on it has
-    // to flip to dark ink. Done once, after construction, rather than at each site.
-    /** The bottom band's controls stand on the light panel, so they carry dark ink
-        rather than the chrome's. Called at construction and again whenever the theme
-        moves -- see the note in Theme.h about snapshots. */
-    void applyPanelColours();
+    /** The artwork this window tints once rather than at every paint. Called from the
+        constructor and again on every theme change. */
+    void applyColours();
 
     /** The theme moved. Re-reads the look and feel's colours, tells every child, and
         repaints -- which is the whole of what a theme change is from here. */
-    /** Every colour this window hands to a child rather than reading as it paints.
-        Called from the constructor and again on every theme change. */
-    void applyColours();
-
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    void lookAndFeelChanged() override { applyPanelColours(); }
 
     // Linear phase or minimum phase: the same curve, realised two ways, and the only
-    // control here that changes what the plugin costs in latency.
-    juce::Label phaseLabel { {}, "PHASE" };
-    juce::ComboBox phaseBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> phaseAttachment;
+    // control here that changes what the plugin costs in latency. A row of segments, the one
+    // in force accent-filled.
+    Ui::Segments phaseSegments;
+    std::unique_ptr<juce::ParameterAttachment> phaseAttachment;
+    bool linearPhase = false;
 
-    // The two that act on the signal ride down either side of the graph, in the
-    // order they act: how much correction goes in on the left, how much level comes
-    // out on the right.
-    FaderControl amountFader { processorRef.getAPVTS(), ParamID::amount,     "Amount" };
-    FaderControl outputFader { processorRef.getAPVTS(), ParamID::outputGain, "Output" };
+    // Starts both Learns at once, or stops both -- see PhaseTabBar.
+    void startOrStopBoth();
 
-    // The two that shape the curve sit along the bottom as a list of settings. The
-    // band limits are not here: they are dragged on the graph itself, where you can
-    // see what they are doing.
-    SliderRowControl smoothingRow { processorRef.getAPVTS(), ParamID::smoothing, "Smoothing" };
-    SliderRowControl linkRow      { processorRef.getAPVTS(), ParamID::link,      "L/R Link" };
+    // What shapes and scales the curve. Fields dragged like PHONICS's number boxes,
+    // in each parameter's own range and words. The band limits are not here: they are
+    // dragged on the graph itself, where you can see what they are doing.
+    Ui::ParameterBox amountBox    { *processorRef.getAPVTS().getParameter (ParamID::amount),    "%" };
+    Ui::ParameterBox smoothingBox { *processorRef.getAPVTS().getParameter (ParamID::smoothing), "oct" };
+    Ui::ParameterBox linkBox      { *processorRef.getAPVTS().getParameter (ParamID::link),      "%" };
 
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
-
-    // Bypass reads its state back out of the parameter rather than out of the
-    // button, so the icon's red fill follows automation as well as clicks.
-    void refreshBypassLook();
+    // RUNNING: the switch, and how many seconds back a take reads.
+    WindowStepper windowControl { processorRef.getAPVTS(), ParamID::running, ParamID::window };
 
     // Writes a band edge dragged on the graph back to the parameters, bracketed so
     // the host sees one gesture.

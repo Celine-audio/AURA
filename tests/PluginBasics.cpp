@@ -85,6 +85,19 @@ TEST_CASE ("Plugin instance", "[instance]")
         CHECK_THAT (testPlugin.getName().toStdString(),
             Catch::Matchers::StartsWith ("AURA"));
     }
+
+    SECTION ("processBlock before prepareToPlay and zero-sample blocks do not hang")
+    {
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> unprepared (2, 128);
+        unprepared.clear();
+        testPlugin.processBlock (unprepared, midi);
+
+        testPlugin.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> empty (2, 0);
+        testPlugin.processBlock (empty, midi);
+        CHECK (testPlugin.getTailLengthSeconds() == 0.0);
+    }
 }
 
 

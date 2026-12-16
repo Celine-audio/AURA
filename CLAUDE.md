@@ -45,8 +45,11 @@ runs tests and benchmarks together. On macOS a universal binary needs
 - `source/dsp/` — `MatchEngine` (learning and the correction), `FilterDesigner`
   (minimum and linear phase), `PartitionedConvolver`, `SpectrumAnalyzer`, `IrExport`
 - `source/ui/` — AURA's own interface: `SpectrumDisplay`, `PhaseTabs`, `ExportPanel`,
-  `PlotGeometry`, `SliderRowControl`, and `PluginLookAndFeel` — the seam the house kit
-  is extended through. The kit itself is in `modules/CelineUI`; see "The house kit"
+  `PlotGeometry`, `WindowStepper`; `Lean.h`, which brings the kit's LEAN look into `Ui`;
+  and `PluginLookAndFeel` — the seam the house kit is extended through. The kit itself is in
+  `modules/CelineUI`; see "The house kit"
+- `source/PluginHouseOverrides.h` — LEAN's faces and corner radius, for the kit's own
+  drawing (see "The window's look")
 - `tests/` — Catch2; `benchmarks/` — Catch2 benchmarks
 - `assets/` — embedded as BinaryData by `cmake/Assets.cmake`, everything in the folder
 - `JUCE/`, `cmake/`, `modules/clap-juce-extensions`, `modules/CelineUI` — submodules
@@ -125,6 +128,159 @@ the signal it is part of. `BypassFade.h` has the measurements, `tests/BypassTest
 holds them, and it is the house bypass now — Céline and the template carry the same
 class, and GALLERY, which has no latency to match, the same fade written inline.
 
+## Running
+
+**Running** (`ParamID::running`, with `ParamID::window` for how many seconds, 1–30)
+makes each learned take only the last few seconds rather than everything since Learn
+was pressed, and keeps a match in force following it. Its control is `WindowStepper`
+(`source/ui/`), the settings row's RUNNING: an ON/OFF switch field, lit while Running is
+on, and beside it a "− 5.0 S +" stepper of fields that sets the length -- half-second
+steps up to ten seconds, whole ones past it, and a held button repeats. The readout
+behaves like every value field: **right-click to type a length** (Return or a click
+anywhere else keeps it, Escape drops it) and **double-click to reset** it to 5 s. The
+stepper stays usable, dimmed, while Running is off.
+
+- **The window is read, not recorded.** Every capture analyzer keeps, beside its
+  long-term sum, a ring of quarter-second segments of the same power
+  (`SpectrumAnalyzer::prepareHistory`), sized in `MatchEngine::prepare` for the longest
+  window. Running only changes how many of the newest segments the average reads
+  (`setWindowSegments`), so turning it on mid-take or moving the window loses nothing.
+  The ring is reallocated only when the sample rate changes the cut.
+- **Running never makes the first match.** Match still commits a correction;
+  `MatchEngine::updateRunningMatch()` then rebuilds it from the takes whenever they have
+  moved on, at most every `runningUpdateIntervalMs` (250 ms). It is driven from the
+  processor's timer, not the editor's, so it keeps following with the window closed.
+- **A window change is a change of take.** No frame arrives and no Learn starts, so
+  `isMatchStale()` also watches `windowRevision`.
+- While Running with a match in force, the EQ tab says "Match running" instead of
+  "out of date", and no preview is drawn: the match is about to become it.
+
+`tests/RunningTests.cpp` holds all of this.
+
+## Update checks
+
+The house's, in the kit's core: `CelineUI/UpdateCheck.h` for the check and `UpdatePrompts.h` for
+the two questions, which the editor holds (`updates`, with `Ui::skin` so they come up in LEAN's
+prompt), polls from its timer and puts in the settings menu. The same in every plugin. It asks GitHub's
+`releases/latest` for the repository in `ProductInfo::repositoryUrl` whether a newer
+AURA is out. **Off until the user says yes**: the first time a window is on screen they
+are asked once, closing the question is a no, and the settings menu has "Check for
+updates at launch". The answer is per machine, in `<company folder>/AURA.settings`, with
+the same keys Céline uses. **One request per process, at most**, on a background thread
+with a 5 s timeout (on Linux through curl, `NEEDS_CURL`, and `libcurl4-openssl-dev` in
+the Linux CI), never retried. **Only a strictly newer version counts**, compared as
+numbers, and an unreadable one never does. Download opens the releases page. The tests
+never touch the network: a test editor is never on screen, so it never starts the check.
+
+## The window's look
+
+**LEAN, the look AURA shares with PHONICS** -- the user's decision: one visual family.
+Neutral greys, square corners, Inter Medium labels in spaced capitals, JetBrains Mono for
+every number, and the accent only for what is selected or being touched. It lives in the kit,
+`CelineUI/Lean` (namespace `Celine::Lean`, linked as `CelineUILean`): the typography and
+spacing (`Style`), the controls (`Controls`), the look and feel, the windows, the update check
+and its prompts, the `ph*` greys and the corner radius and faces. `source/ui/Lean.h` brings it
+into `Ui` with one line, so the plugin's code writes `Ui::NumberBox`; `PluginThemeRoles.h`,
+`PluginTheme.h`, `PluginHouseOverrides.h` and `ui/PluginLookAndFeel.h` each say "LEAN" in a line
+or two. A change to the look is a change to the kit (see "The house kit"), and reaches PHONICS
+with it.
+
+- **The toolbar** is PHONICS's: the house mark, a hairline, the name in Inter ExtraBold;
+  at the right EXPORT IR in words, the OUTPUT trim (`Ui::OutputFader`), and bypass and
+  settings as square icon buttons, bypass filling with `danger()` while bypassed.
+- **The page** is `phPage`, 10 px in from the window, its contents `Ui::Space::outer` in:
+  the SPECTRUM title, the graph, the stages' chevrons, and the settings row.
+- **The graph** is a PHONICS frequency plot: the plot on a well with solid rules at the
+  named frequencies, its two dB scales and the frequencies in small mono on the page
+  round it. PREVIEW is a field in its top right, lit in `stale()`'s orange.
+- **The stages keep their chevrons** (`PhaseTabs`) -- Current > Reference > EQ Curve,
+  the order you work in, which is the one shape AURA adds to PHONICS's. Square ends,
+  PHONICS's greys, the seams the page showing through. Each carries its curve's colour
+  as a strip along its top, like a clip's: full on the stage shown, half once it holds a
+  take, faint while empty. The stage shown is a step lighter. Under its number and name,
+  a status in plain text (red while recording); at its right its fields, a step lighter than any stage so they read on it -- FILE…, then
+  LEARN (lit in `record()`) or MATCH (lit in `correction()`, in `stale()` when out of
+  date). **START BOTH** stands alone left of Current. It starts both Learns *fresh* --
+  the one already running included -- so the two takes begin on the same block; with
+  both running it reads STOP BOTH and stops them.
+- **The settings row** is the old bottom bar's idea -- a caption over each control -- in
+  PHONICS's dress: each column a caption over a rule and a well holding its control.
+  PHASE (segments), AMOUNT, SMOOTHING, L/R LINK and RUNNING. A
+  value is a `Ui::ParameterBox`: a field filled up to its value in `phFill()`, as Ableton
+  draws one (from zero for AMOUNT, which runs both ways), dragged up or down, shift for fine,
+  right-click to type a value, double- or alt-click for the default, the drag run in the parameter's own normalised range
+  and the field showing the parameter's own text.
+- **Editable and information are drawn differently**, as in PHONICS: what can be changed
+  is a field with a rule round it; what is only reported (a status, the latency, the
+  scales) is plain text with no box.
+
+The window keeps a fixed 2:1 aspect and its **minimum width, 1000 px**, is what leaves each
+chevron room for its name, status and fields.
+
+## The windows
+
+**Every window the plugin opens is LEAN's** (`CelineUI/Lean/Windows.h`): About, the theme
+editor, and every question or message
+(`Ui::showPrompt` -- the update question and notice, a failed export, a file that would not
+load). Nothing opens `NativeMessageBox` or the kit's `AboutPanel` / `ThemePanel` any more;
+those draw the kit's look, not this one.
+
+- **One frame, `Ui::WindowPage`**: the toolbar's masthead (mark, hairline, name), then a
+  `phPage` page 10 px in, its section title in Inter Heavy spaced capitals with a plain-text
+  aside at the right (only the theme editor's UNSAVED CHANGES; no tagline, no theme name), the content, and a footer row of buttons
+  at the bottom right. A new window is a `WindowPage` that lays out its content and adds its
+  buttons; `Ui::openWindow` puts it in a self-deleting, non-blocking window with a native
+  title bar, its own `PluginLookAndFeel`, and a palette listener.
+- **Buttons are `Ui::WindowButton`**: spaced capitals on a square field, the primary a step
+  lighter (`phTrack`, ink text), the rest `phControl` with dimmed text. **Never the accent**:
+  that stays for what is selected or touched. The first button added is the primary and the
+  rightmost, and Return presses it. The export call-out uses the same buttons.
+- **Closing a window is a choice.** A prompt's `onChoice` gets -1 when it is closed, exactly
+  once; the theme editor asks Save / Discard / Cancel first when there are unsaved colours.
+- **Capitals go through `Ui::upper`**, not `toUpperCase`, which left "CéLINE".
+- The kit's `tests/Lean/WindowTests.cpp` renders each window to `window-*.png` in the temp
+  folder and moves every theme role to check no shipped colour is left on screen;
+  `tests/PopupTests.cpp` here renders the export call-out, and `EditorRenderTests.cpp` the
+  whole window, to `aura-editor.png`.
+
+**The windows are LEAN's**, in the kit (`CelineUI/Lean/Windows.h/.cpp`), and so is everything
+they stand on. A change to them is a kit change: make it in `../CelineUI`, try it in every LEAN
+plugin, commit the kit, then move each plugin's pin.
+
+## Releases
+
+`.github/workflows/release.yml` builds on all three platforms and attaches one zip per
+platform to the GitHub release, plus a **macOS disk image** and a **Windows installer**,
+the way Céline does. Triggered by pushing a `v*` tag; `workflow_dispatch` produces the
+same files without making a release.
+
+Every archive holds VST3, CLAP and LV2, plus AU on macOS (universal). **The AAX is built
+but shipped nowhere**: it needs Avid's PACE signature to load, and there is no licence to
+sign it with. It stays in `FORMATS` so it keeps compiling; the zips exclude `AAX/`, and
+the disk image and the installer never list it. Nothing is code signed, so Gatekeeper
+and SmartScreen will warn.
+
+- **The disk image** (`packaging/dmg/settings.py`, built by a pinned `dmgbuild` in
+  `macos.yml`) is a drag-and-drop window: one row per format, the bundle on the left and
+  a shortcut to the system-wide folder it installs into on the right. Finder takes the
+  window size as the whole frame, title bar included, and shows the user's own tab, path
+  and status bars in it, so the layout leaves room for all of them. `CLAP` and `LV2` do
+  not exist on a Mac until something has installed into them, so on a fresh machine
+  those two shortcuts lead nowhere.
+- **The installer** (`packaging/installer.iss`, Inno Setup in `windows.yml`) puts the
+  plugins in Common Files' `VST3`, `CLAP` and `LV2`, each format a component, all ticked.
+  Its license page is `COPYING`. **Its `AppId` must never change**, and is AURA's own: it
+  is how Windows knows a new version replaces an old one, and sharing Céline's would make
+  each plugin's installer think it was upgrading the other.
+- **The artwork** for both is drawn by `packaging/make-artwork.swift`, which is GALLERY's
+  script so the house's installers share one identity: the product's wordmark alone in
+  the header, the same tiles, arrows and type, and the wizard's icon, arrow and wordmark.
+  Only the ground is AURA's own, the graph's gridlines where Céline and GALLERY draw the
+  schematic's dots. It is drawn from the wordmark, the app icon, the Jura fonts and the
+  theme's colours, and committed. Run
+  `swift packaging/make-artwork.swift` from the root after changing any of those. The
+  DMG's rows are written in both that script and `settings.py`, and must agree.
+
 ## Key configuration
 
 Edit `CMakeLists.txt` for `PROJECT_NAME`, `PRODUCT_NAME`, `COMPANY_NAME`, `BUNDLE_ID`,
@@ -152,8 +308,9 @@ The shape of it, in four files:
   function-local static: a palette at namespace scope could be read by a look and feel
   constructed before it.
 - **`CelineUI/Theme.h`** — the accessors, each a lookup, each documented with what it is *for*.
-- **`CelineUI/ThemePanel.h/.cpp`** — the editor. Live: a colour changed there reaches the
-  window behind it on the next repaint, so there is no Apply to forget.
+- **`ThemePage`** in `CelineUI/Lean/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
+  opened). Live: a colour changed there reaches the window behind it on the next repaint, so
+  there is no Apply to forget.
 
 **Renaming a role breaks every theme anybody has saved**, because the identifier is the
 key in the file. Adding one is free — an unknown key is ignored and a missing one keeps

@@ -1,7 +1,5 @@
 #include "helpers/test_helpers.h"
 
-#include <CelineUI/IconButton.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -234,21 +232,28 @@ TEST_CASE ("The bypass button follows a bypass pressed in the host", "[bypass][u
     std::unique_ptr<juce::AudioProcessorEditor> editor (plugin.createEditorAndMakeActive());
     REQUIRE (editor != nullptr);
 
-    Celine::IconButton* bypass = nullptr;
+    juce::Button* bypass = nullptr;
 
-    for (auto* child : editor->getChildren())
-        if (auto* button = dynamic_cast<Celine::IconButton*> (child); button != nullptr && button->getName() == "Bypass")
-            bypass = button;
+    std::function<void (juce::Component&)> search = [&] (juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getName() == "Bypass")
+                bypass = button;
+            else
+                search (*child);
+        }
+    };
+    search (*editor);
 
     REQUIRE (bypass != nullptr);
-    REQUIRE_FALSE (bypass->isActive());
+    REQUIRE_FALSE (bypass->getToggleState());
 
     plugin.getBypassParameter()->setValueNotifyingHost (1.0f);
     CHECK (bypass->getToggleState());
-    CHECK (bypass->isActive());
 
     plugin.getBypassParameter()->setValueNotifyingHost (0.0f);
-    CHECK_FALSE (bypass->isActive());
+    CHECK_FALSE (bypass->getToggleState());
 
     plugin.editorBeingDeleted (editor.get());
 }

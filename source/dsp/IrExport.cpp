@@ -35,13 +35,24 @@ namespace IrExport
         if (options.layout == Options::Layout::stereo)
         {
             // Stereo is always the plugin as it stands: left correction on channel 1,
-            // right on channel 2. There is nothing to choose here.
+            // right on channel 2. When the two curves are identical (e.g. L/R Link at 100%),
+            // build once and copy rather than running the FFT/cepstrum twice.
             const auto left = renderIr (leftDb);
-            const auto right = renderIr (rightDb);
+            const auto shared = (leftDb == rightDb);
 
             juce::AudioBuffer<float> buffer (2, fftSize);
             juce::FloatVectorOperations::copy (buffer.getWritePointer (0), left.data(), fftSize);
-            juce::FloatVectorOperations::copy (buffer.getWritePointer (1), right.data(), fftSize);
+
+            if (shared)
+            {
+                juce::FloatVectorOperations::copy (buffer.getWritePointer (1), left.data(), fftSize);
+            }
+            else
+            {
+                const auto right = renderIr (rightDb);
+                juce::FloatVectorOperations::copy (buffer.getWritePointer (1), right.data(), fftSize);
+            }
+
             return buffer;
         }
 

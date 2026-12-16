@@ -36,8 +36,14 @@ set(COMPANY_NAME "Celine Audio")
 # Change me! Used for the MacOS bundle identifier (and signing)
 set(BUNDLE_ID "com.celineaudio.aura")
 
-# Change me! Set the plugin formats you want built
-# Valid choices: AAX Unity VST VST3 AU AUv3 LV2 Standalone
+# AU is only built on macOS -- JUCE skips it elsewhere -- so the same list works
+# on every platform. LV2 is what Linux hosts (Ardour, Carla, Reaper) want. AAX is
+# built on macOS and Windows only, and needs a PACE signature applied with Avid's
+# wraptool before a shipping Pro Tools will list it -- an unwrapped build loads in a
+# Pro Tools Developer build and nowhere else. Without an Avid licence to sign it,
+# it is built, so the code keeps compiling for the day there is one, and shipped
+# nowhere: no archive, disk image or installer carries it. CLAP is added below, by
+# clap-juce-extensions rather than by this list.
 set(FORMATS AAX AU VST3 LV2)
 
 # Force JUCE to work with sccache
@@ -96,6 +102,10 @@ juce_add_plugin("${PROJECT_NAME}"
     # This is how it's listed in the DAW
     # This can be different from PROJECT_NAME and can have spaces!
     # You might want to use v${MAJOR_VERSION} here once you go to v2...
+    # Linux only: without curl, JUCE's Linux networking speaks plain http, and the
+    # update check is https.
+    NEEDS_CURL TRUE
+
     PRODUCT_NAME "${PRODUCT_NAME}")
 
 # This lets us use our code in both the JUCE targets and our Test target
@@ -140,7 +150,9 @@ if (NOT EXISTS "${CELINE_UI_DIR}/CelineUI.cmake")
 endif ()
 
 include("${CELINE_UI_DIR}/CelineUI.cmake")
-target_link_libraries(SharedCode INTERFACE CelineUI)
+# LEAN, the look this plugin shares with the others drawn in it: its typography, controls,
+# windows and update prompts, from CelineUI/Lean.
+target_link_libraries(SharedCode INTERFACE CelineUI CelineUILean)
 
 # Embeds assets/ as BinaryData. The only things in there are the format marks the
 # About window shows; the interface itself is drawn in code and uses the system font.
@@ -155,7 +167,10 @@ target_compile_definitions(SharedCode
 
     # JUCE_WEB_BROWSER and JUCE_USE_CURL off by default
     JUCE_WEB_BROWSER=0  # If you set this to 1, add `NEEDS_WEB_BROWSER TRUE` to the `juce_add_plugin` call
-    JUCE_USE_CURL=0     # If you set this to 1, add `NEEDS_CURL TRUE` to the `juce_add_plugin` call
+
+    # Curl only on Linux, where the update check's https needs it (NEEDS_CURL above,
+    # and the link below so the Tests target gets it too).
+    JUCE_USE_CURL=$<IF:$<PLATFORM_ID:Linux>,1,0>
     JUCE_VST3_CAN_REPLACE_VST2=0
 
     # Uncomment if you are paying for a an Indie/Pro license or releasing under GPLv3
@@ -186,6 +201,10 @@ target_link_libraries(SharedCode
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(SharedCode INTERFACE juce::pkgconfig_JUCE_CURL_LINUX_DEPS)
+endif ()
+
 # Link the JUCE plugin targets our SharedCode target
 target_link_libraries("${PROJECT_NAME}" PRIVATE SharedCode)
 
@@ -197,7 +216,7 @@ include(Tests)
 
 # The kit's own tests run in this suite, against this plugin's editor. They include
 # helpers/test_helpers.h from here, so tests/ joins their path.
-target_sources(Tests PRIVATE ${CELINE_UI_TESTS})
+target_sources(Tests PRIVATE ${CELINE_UI_TESTS} ${CELINE_UI_LEAN_TESTS})
 target_include_directories(Tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 
 # A separate target for Benchmarks (keeps the Tests target fast)
